@@ -1,5 +1,8 @@
 # Change Log
 
+## 2.0.66 - 2026-11-30
+- Removed the CyberGuard Helper password-delivery DM queue. Discord only lets a bot DM a user it shares a server with, so the site-queued delivery could silently fail for members outside the server. `/reset password` remains and replies with the new default password privately.
+
 ## 2.0.65 - 2026-11-25
 - `/background check` now renders every flagged server the Roblox Watcher and Exploit Watcher return for each linked Discord account, instead of stopping at two servers and ten evidence lines. Each server line shows its type and flags, the account's standing and roles, the date range it was seen there, and messages, slash commands, reactions, voice joins, boosts and request counters.
 - The linked-account line now shows where the link came from (Discord Profile, Bloxlink), how many flagged servers it was seen in, and its total activity score.

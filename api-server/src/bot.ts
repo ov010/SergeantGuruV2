@@ -35,14 +35,14 @@ import {
 } from "discord.js";
 import { discordTimestamp, fetchRobloxAvatar, formatChartCount, makeBadgeChart } from "./badge-chart";
 import { assessAltRisk } from "./bot-alt-ai";
-import { credentialEmbed, startCredentialDelivery } from "./cyberguard-credentials";
+import { credentialEmbed } from "./cyberguard-credentials";
 import { brandFooter } from "./lib/brand";
 import packageJson from "../../package.json";
 
 export { formatChartCount, makeBadgeChart };
 export const BOT_VERSION: string = packageJson.version;
 export { parseAltAssessment } from "./bot-alt-ai";
-export { credentialDmEmbed, parseCredentialDeliveries } from "./cyberguard-credentials";
+export { credentialEmbed };
 
 const OWNER_ID = "1186370477606838375";
 const ROBLOX_CLOUD = "https://apis.roblox.com/cloud/v2";
@@ -92,11 +92,10 @@ const altAiModel = process.env["OLLAMA_MODEL"]?.trim() || "qwen2.5:1.5b";
 const ALT_AI_RETRY_MS = 5 * 60_000;
 let altAiRetryAt = 0;
 
-// Optional bridge to CyberGuard Helper: the bot DMs the default password that
-// the website queues when a member asks for theirs.
+// Optional bridge to CyberGuard Helper: /reset password asks the site for a
+// new default password and replies with it privately.
 const cyberGuardBaseUrl = (process.env["CYBERGUARD_BASE_URL"]?.trim() ?? "").replace(/\/+$/, "");
 const cyberGuardToken = process.env["CYBERGUARD_INTEGRATION_TOKEN"]?.trim() ?? "";
-let stopCredentialDelivery: (() => void) | undefined;
 
 const BACKGROUND_CHECK_LOG_GUILD_ID = "1566264464062414881";
 const BACKGROUND_CHECK_LOG_CHANNEL_ID = "1566264530361655387";
@@ -2837,7 +2836,7 @@ export const commands = [
     .setDescription("Reset your own CyberGuard Helper password.")
     .addSubcommand((sub) => sub
       .setName("password")
-      .setDescription("Reset your CyberGuard Helper password to a new default one SergeantGuru DMs you here.")),
+      .setDescription("Reset your CyberGuard Helper password to a new default one, shown only to you.")),
 ].map(configureCommand);
 
 async function handleCommand(interaction: ChatInputCommandInteraction): Promise<void> {
@@ -3584,16 +3583,6 @@ client.once("clientReady", async () => {
     log("Unable to synchronize slash commands", error);
   }
 
-  if (cyberGuardBaseUrl && cyberGuardToken) {
-    stopCredentialDelivery = startCredentialDelivery(client, {
-      baseUrl: cyberGuardBaseUrl,
-      token: cyberGuardToken,
-      log,
-    });
-    log("Watching CyberGuard Helper for password deliveries");
-  } else {
-    log("CYBERGUARD_BASE_URL or CYBERGUARD_INTEGRATION_TOKEN is missing; password delivery is off");
-  }
 });
 
 let shuttingDown = false;
@@ -3601,7 +3590,6 @@ async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
   log(`Received ${signal}; shutting down`);
-  stopCredentialDelivery?.();
   client.destroy();
   db.close();
 }

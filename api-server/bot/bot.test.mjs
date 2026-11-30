@@ -71,30 +71,19 @@ const {
   parseDivisionHistoryCsv,
   buildDivisionStints,
   formatDivisionHistory,
-  credentialDmEmbed,
-  parseCredentialDeliveries,
+  credentialEmbed,
 } = await import("../dist/bot.mjs");
 const { assessAltRisk, parseAltAssessment } = await import("../dist/bot-alt-ai.mjs");
 
-test("CyberGuard Helper deliveries are validated and formatted", () => {
-  const deliveries = parseCredentialDeliveries({
-    deliveries: [
-      { id: 7, username: "Trainee_1", discordId: "987654321098765432", password: "Abcd-efgh-2345" },
-      { id: 0, username: "Bad", discordId: "987654321098765432", password: "Abcd-efgh-2345" },
-      { id: 8, username: "Bad", discordId: "not-an-id", password: "Abcd-efgh-2345" },
-      { id: 9, username: "Bad", discordId: "987654321098765432", password: "short" },
-    ],
-  });
-  assert.equal(deliveries.length, 1);
-  assert.deepEqual(deliveries[0], {
-    id: 7,
+test("CyberGuard Helper password reset embeds keep the password in a spoiler", () => {
+  const embed = credentialEmbed({
+    title: "CyberGuard Helper password reset",
     username: "Trainee_1",
-    discordId: "987654321098765432",
     password: "Abcd-efgh-2345",
-  });
-  const embed = credentialDmEmbed(deliveries[0], "https://cg.example.com").toJSON();
+    id: "987654321098765432",
+    siteUrl: "https://cg.example.com",
+  }).toJSON();
   const description = embed.description ?? "";
-  assert.match(embed.title ?? "", /CyberGuard Helper default password/);
   assert.match(description, /Trainee_1/);
   // The password is a spoiler and never appears outside it.
   assert.match(description, /\|\|Abcd-efgh-2345\|\|/);
@@ -102,10 +91,8 @@ test("CyberGuard Helper deliveries are validated and formatted", () => {
   const fieldText = (embed.fields ?? []).map((field) => `${field.name} ${field.value}`).join("\n");
   assert.match(fieldText, /https:\/\/cg\.example\.com/);
   assert.equal(fieldText.includes("Abcd-efgh-2345"), false);
-  // The DM carries the same footer line as every other SergeantGuruV2 embed.
+  // The reply carries the same footer line as every other SergeantGuruV2 embed.
   assert.match(embed.footer?.text ?? "", /^SergeantGuruV2 \| \d{2}:\d{2}Z \| ID: 987654321098765432$/);
-  assert.equal(parseCredentialDeliveries(null).length, 0);
-  assert.equal(parseCredentialDeliveries({ deliveries: "nope" }).length, 0);
 });
 
 test("registers only the retained commands", () => {
