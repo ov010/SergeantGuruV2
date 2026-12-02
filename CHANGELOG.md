@@ -1,5 +1,10 @@
 # Change Log
 
+## 2.0.67 - 2026-12-02
+- Removed the CyberGuard Helper password reset: `/reset password`, the password bridge and the credential embed are gone now that the site signs in with Discord only.
+- `/admin` now lists authorized users directly in its embeds, 20 per page with Previous/Next and their Discord ID, who granted access and when, instead of opening a separate view from a dropdown. The panel is private to the owner and adds **Authorize user**, **Authorize role** and **Refresh** buttons, a user picker for removal with a confirmation step (plus removal by ID), and clearer counts and site status.
+- `/admin → Authorize user` now asks for the member's Roblox username when CyberGuard Helper is connected and grants both products with one action: the site creates or relinks the account for that Discord ID. Removing a user revokes the site account and ends its sessions. Configure it with `CYBERGUARD_BASE_URL` and `CYBERGUARD_INTEGRATION_TOKEN`.
+
 ## 2.0.66 - 2026-11-30
 - Removed the CyberGuard Helper password-delivery DM queue. Discord only lets a bot DM a user it shares a server with, so the site-queued delivery could silently fail for members outside the server. `/reset password` remains and replies with the new default password privately.
 

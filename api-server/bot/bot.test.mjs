@@ -23,16 +23,25 @@ const {
   loadChangelogEmbed,
   COLOR_TARGETS,
   COLOR_TARGET_PAGE_SIZE,
+  createAdminListNav,
   createAdminModal,
+  createAdminPanelEmbed,
   createAdminPanelMenu,
+  createAdminQuickActions,
+  createAuthorizedUsersEmbeds,
+  createBackToPanelAction,
+  createAccessResultEmbed,
+  createRemoveConfirmActions,
+  createRemoveConfirmEmbed,
+  createRemoveUserMenu,
   createStatusMenu,
-  createAuthorizedUsersMenu,
   createCooldownEmbed,
+  adminPanelPayload,
   sendAdminPanel,
   createApiStatusEmbed,
   createColorMenu,
   createColorTargetMenu,
-  createAuthorizedUserEmbed,
+  createPaginationExpiredEmbed,
   createInfoEmbed,
   formatExploitWatcher,
   formatDiscordAccountSection,
@@ -71,41 +80,20 @@ const {
   parseDivisionHistoryCsv,
   buildDivisionStints,
   formatDivisionHistory,
-  credentialEmbed,
 } = await import("../dist/bot.mjs");
 const { assessAltRisk, parseAltAssessment } = await import("../dist/bot-alt-ai.mjs");
-
-test("CyberGuard Helper password reset embeds keep the password in a spoiler", () => {
-  const embed = credentialEmbed({
-    title: "CyberGuard Helper password reset",
-    username: "Trainee_1",
-    password: "Abcd-efgh-2345",
-    id: "987654321098765432",
-    siteUrl: "https://cg.example.com",
-  }).toJSON();
-  const description = embed.description ?? "";
-  assert.match(description, /Trainee_1/);
-  // The password is a spoiler and never appears outside it.
-  assert.match(description, /\|\|Abcd-efgh-2345\|\|/);
-  assert.equal((description.match(/Abcd-efgh-2345/g) ?? []).length, 1);
-  const fieldText = (embed.fields ?? []).map((field) => `${field.name} ${field.value}`).join("\n");
-  assert.match(fieldText, /https:\/\/cg\.example\.com/);
-  assert.equal(fieldText.includes("Abcd-efgh-2345"), false);
-  // The reply carries the same footer line as every other SergeantGuruV2 embed.
-  assert.match(embed.footer?.text ?? "", /^SergeantGuruV2 \| \d{2}:\d{2}Z \| ID: 987654321098765432$/);
-});
 
 test("registers only the retained commands", () => {
   const registered = commands.map((command) => command.toJSON());
   assert.deepEqual(
     registered.map(({ name }) => name),
-    ["background", "badge", "api", "groups", "profile", "info", "changelog", "search", "ping", "admin", "reset"],
+    ["background", "badge", "api", "groups", "profile", "info", "changelog", "search", "ping", "admin"],
   );
   assert.equal(registered.some(({ name }) => name === "data"), false, "/data is removed");
   assert.equal(registered.some(({ name }) => name === "records"), false, "/records is removed");
+  assert.equal(registered.some(({ name }) => name === "reset"), false, "the password reset command is gone");
   assert.equal(registered.find(({ name }) => name === "ping").options?.length ?? 0, 0);
   assert.equal(registered.find(({ name }) => name === "admin").options?.length ?? 0, 0);
-  assert.equal(registered.find(({ name }) => name === "reset").options[0].name, "password");
   assert.equal(registered.find(({ name }) => name === "badge").options[0].name, "count");
   assert.equal(registered.find(({ name }) => name === "search").options[0].name, "query");
   assert.equal(registered.find(({ name }) => name === "changelog").options?.length ?? 0, 0);
@@ -261,12 +249,41 @@ test("every slash command, subcommand, and option has a short description", () =
   }
 });
 
-test("admin menus describe every option", () => {
-  for (const menu of [createAdminPanelMenu(), createAuthorizedUsersMenu()]) {
-    const options = menu.toJSON().components[0].options;
-    assert.ok(options.every((option) => option.label?.trim()), "every menu option needs a label");
-    assert.ok(options.every((option) => !option.description || option.description.length <= 100));
-  }
+test("admin controls describe every action and keep the owner out of removal", () => {
+  const menu = createAdminPanelMenu().toJSON().components[0];
+  const buttons = createAdminQuickActions().toJSON().components;
+  assert.deepEqual(buttons.map(({ label }) => label), ["Authorize user", "Authorize role", "Refresh"]);
+  assert.ok(buttons.every(({ custom_id }) => custom_id.startsWith("admin-quick:")));
+  assert.ok(menu.options.every((option) => option.label?.trim()), "every menu option needs a label");
+  assert.ok(menu.options.every((option) => !option.description || option.description.length <= 100));
+  assert.deepEqual(
+    menu.options.map(({ value }) => value),
+    ["deauthorize-user", "deauthorize-role", "customize", "status", "presence"],
+  );
+
+  // Removal is the only user picker; the owner can never be chosen.
+  const entries = [
+    { userId: "1186370477606838375", username: "guru_guru1x", authorizedById: "1186370477606838375", authorizedAt: "2026-11-22 14:13:00" },
+    { userId: "1154853004676178092", username: "helper", authorizedById: "1186370477606838375", authorizedAt: "2026-11-22 14:13:00" },
+  ];
+  const removeRow = createRemoveUserMenu(entries);
+  assert.ok(removeRow);
+  const remove = removeRow.toJSON().components[0];
+  assert.equal(remove.custom_id, "admin-remove-user");
+  assert.deepEqual(remove.options.map(({ value }) => value), ["1154853004676178092"]);
+  assert.equal(createRemoveUserMenu([]), null, "Discord rejects an empty select, so the row is omitted");
+  const nav = createAdminListNav(1, 3).toJSON().components;
+  assert.deepEqual(nav.map(({ label }) => label), ["Previous", "Page 2 of 3", "Next"]);
+  assert.equal(createAdminListNav(0, 3).toJSON().components[0].disabled, true);
+  assert.equal(createAdminListNav(2, 3).toJSON().components[2].disabled, true);
+  assert.deepEqual(
+    createRemoveConfirmActions("1154853004676178092").toJSON().components.map(({ custom_id }) => custom_id),
+    ["admin-remove-confirm:1154853004676178092", "admin-remove-cancel"],
+  );
+  // Result messages keep one route back to the refreshed panel.
+  const back = createBackToPanelAction().toJSON().components[0];
+  assert.equal(back.custom_id, "admin-quick:refresh");
+  assert.equal(back.label, "Back to admin panel");
 });
 
 test("the admin panel can change the bot status", () => {
@@ -276,7 +293,7 @@ test("the admin panel can change the bot status", () => {
   assert.ok(createAdminPanelMenu().toJSON().components[0].options.some(({ value }) => value === "status"));
 });
 
-test("/admin is limited to the bot owner", async () => {
+test("/admin is limited to the bot owner and lists every authorized user", async () => {
   const denied = [];
   await sendAdminPanel({
     user: { id: "999999999999999999" },
@@ -291,59 +308,111 @@ test("/admin is limited to the bot owner", async () => {
   const opened = [];
   await sendAdminPanel({
     user: { id: "1186370477606838375" },
-    reply: async (payload) => { opened.push(payload); },
+    deferReply: async (payload) => { opened.push({ deferred: payload }); },
+    editReply: async (payload) => { opened.push(payload); },
   });
-  assert.equal(opened.length, 1);
-  const embed = opened[0].embeds[0].toJSON();
+  assert.equal(opened.length, 2);
+  assert.equal(opened[0].deferred.ephemeral, true, "the grant list is private");
+  const panel = opened[1];
+  const embed = panel.embeds[0].toJSON();
   assert.equal(embed.title, "Admin Panel");
-  assert.match(embed.description, /Only the bot owner/);
-  assert.match(embed.fields.find(({ name }) => name.startsWith("Authorized users")).value, /1186370477606838375/);
+  assert.match(embed.description, /SergeantGuruV2/);
+  assert.match(embed.fields.find(({ name }) => name.startsWith("Authorized users")).value, /appear below/);
   assert.ok(embed.fields.some(({ name }) => name.startsWith("Authorized roles")));
-  assert.equal(opened[0].components.length, 2, "the owner receives the action and authorized-user menus");
-  assert.equal(opened[0].components[1].toJSON().components[0].custom_id, "admin-authorized-user");
+  assert.ok(embed.fields.some(({ name }) => name === "CyberGuard Helper"));
+  assert.equal(panel.components.length, 2, "quick actions and the settings menu; no empty removal picker");
+  assert.equal(panel.components[0].toJSON().components.length, 3);
+  assert.equal(panel.components[1].toJSON().components[0].custom_id, "admin-panel");
+  assert.ok(panel.components.every((row) => row.toJSON().components.length > 0));
+
+  // Every grant is rendered in the list embed, never hidden behind a dropdown.
+  const users = panel.embeds[1].toJSON();
+  assert.equal(users.title, "Authorized Users");
+  assert.equal(users.fields.length, 1);
+  assert.match(users.fields[0].value, /<@1186370477606838375>/);
+  assert.match(users.fields[0].value, /Added <t:\d+:R>/);
 });
 
-test("the authorized-user view shows identity, headshot, grant time, and grantor", () => {
-  assert.ok(COLOR_TARGETS.includes("Authorized User"), "the view needs its own selectable embed color");
-  const resetAt = new Date("2026-11-23T00:00:00Z");
-  const embed = createAuthorizedUserEmbed({
-    userId: "1154853004676178092",
-    username: "helper",
-    displayName: "Helper",
-    avatarUrl: "https://cdn.discordapp.com/avatars/1154853004676178092/abc.png",
-    authorizedAt: "2026-11-22 14:13:00",
+test("the authorized list paginates and stays inside Discord's embed limit", () => {
+  const entries = Array.from({ length: 200 }, (_, index) => ({
+    userId: String(100000000000000000n + BigInt(index)),
+    username: `user_${index}`,
     authorizedById: "1186370477606838375",
-    authorizedByName: "guru_guru1x",
-    daily: { allowed: true, used: 2, limit: DAILY_COMMAND_LIMIT, remaining: 8, resetAt },
-    perCommand: [
-      { command: "background", label: "/background check", allowed: true, used: 1, limit: 5, remaining: 4, resetAt },
-      { command: "badge", label: "/badge count", allowed: true, used: 1, limit: 5, remaining: 4, resetAt },
-    ],
+    authorizedAt: "2026-11-22 14:13:00",
+  }));
+  const embeds = createAuthorizedUsersEmbeds(entries, true);
+  assert.equal(embeds.length, 9, "the overview leaves room for nine list embeds");
+  assert.equal(embeds[0].toJSON().fields.length, 20);
+  assert.match(embeds[0].toJSON().title, /Authorized Users \(Page 1\/9\)/);
+  const last = embeds.at(-1).toJSON();
+  assert.equal(last.fields.length, 21, "twenty people plus the overflow note");
+  assert.match(last.fields.at(-1).name, /20 more not shown/);
+  assert.match(last.description, /CyberGuard Helper/);
+
+  assert.equal(createAuthorizedUsersEmbeds([]).length, 0);
+  const disconnected = createAuthorizedUsersEmbeds(entries.slice(0, 1), false)[0].toJSON();
+  assert.match(disconnected.description, /Link CyberGuard Helper/);
+
+  // The panel itself must stay inside Discord's 10-embed and 6,000-character
+  // totals at every size; only one list page is shown at a time.
+  const characters = (embed) => {
+    const fields = (embed.fields ?? []).reduce(
+      (sum, field) => sum + field.name.length + field.value.length,
+      0,
+    );
+    return (embed.title?.length ?? 0) + (embed.description?.length ?? 0)
+      + (embed.footer?.text?.length ?? 0) + (embed.author?.name?.length ?? 0) + fields;
+  };
+  for (const count of [1, 43, 200]) {
+    const payload = adminPanelPayload(entries.slice(0, count));
+    const embeds = payload.embeds.map((embed) => embed.toJSON());
+    assert.equal(embeds.length, 2, `${count} users show the overview plus one list page`);
+    assert.ok(payload.components.length <= 5, `${count} users fit in five component rows`);
+    assert.ok(payload.components.every((row) => row.toJSON().components.length > 0));
+    const total = embeds.reduce((sum, embed) => sum + characters(embed), 0);
+    assert.ok(total <= 6000, `${count} users produced ${total} characters`);
+  }
+});
+
+test("the admin overview reports the site connection and grant instructions", () => {
+  const embed = createAdminPanelEmbed({
+    authorizedUsers: 2,
+    authorizedRoles: ["Moderator — 123456789012345678"],
+    cyberGuard: { configured: true, siteUrl: "https://cg.example.com" },
   }).toJSON();
   const field = (name) => embed.fields.find((item) => item.name === name).value;
+  assert.equal(field("Authorized users (2)"), "Authorized users appear below, with who granted access and when.");
+  assert.match(field("Authorized roles (1)"), /Moderator/);
+  assert.match(field("CyberGuard Helper"), /https:\/\/cg\.example\.com/);
+  assert.match(field("How to grant access"), /Roblox username/);
 
-  assert.equal(embed.title, "Authorized User");
-  assert.match(embed.description, /\*\*Helper\*\*/);
-  assert.match(embed.description, /<@1154853004676178092>/);
-  assert.equal(embed.thumbnail.url, "https://cdn.discordapp.com/avatars/1154853004676178092/abc.png");
-  assert.match(field("Discord ID"), /1154853004676178092/);
-  assert.match(field("Authorized"), /<t:\d+:F>/);
-  assert.match(field("Authorized"), /<t:\d+:R>/);
-  assert.match(field("Authorized By"), /guru_guru1x/);
-  assert.match(field("Authorized By"), /1186370477606838375/);
-  assert.match(field("Commands Today"), /^2\/10/);
-  assert.match(field("Per-command Limits"), /\/badge count: 1\/5/);
-  assert.match(embed.footer.text, /^SergeantGuruV2 \| \d{2}:\d{2}Z \| ID: /);
-
-  const ownerRow = createAuthorizedUserEmbed({
-    userId: "1186370477606838375",
-    authorizedAt: "2026-11-22 14:13:00",
-    authorizedById: "1186370477606838375",
-    daily: { allowed: true, used: 0, limit: DAILY_COMMAND_LIMIT, remaining: DAILY_COMMAND_LIMIT, resetAt },
-    perCommand: [],
+  const disconnected = createAdminPanelEmbed({
+    authorizedUsers: 0,
+    authorizedRoles: [],
+    cyberGuard: { configured: false },
   }).toJSON();
-  assert.equal(ownerRow.fields.find(({ name }) => name === "Authorized By").value, "Self-authorized");
-  assert.equal(ownerRow.thumbnail, undefined, "an unresolvable user still renders without a headshot");
+  assert.match(disconnected.fields.find(({ name }) => name === "CyberGuard Helper").value, /Not connected/);
+  assert.equal(disconnected.fields.find(({ name }) => name === "Authorized roles (0)").value, "None");
+});
+
+test("the authorized-user list shows every grant across as many embeds as needed", () => {
+  const entries = Array.from({ length: 45 }, (_, index) => ({
+    userId: String(100000000000000000n + BigInt(index)),
+    username: `member_${index}`,
+    authorizedById: "1186370477606838375",
+    authorizedAt: "2026-11-22 14:13:00",
+  }));
+  const embeds = createAuthorizedUsersEmbeds(entries);
+  assert.equal(embeds.length, 3, "20 grants fit in each embed");
+  assert.ok(embeds.every((embed) => embed.toJSON().fields.length <= 20));
+  const shown = embeds.flatMap((embed) => embed.toJSON().fields);
+  assert.equal(shown.length, 45, "pagination must not drop anyone");
+  assert.deepEqual(shown.map(({ name }) => name), entries.map(({ username }) => username));
+  assert.match(shown[0].value, /<@100000000000000000>/);
+  assert.match(shown[0].value, /Added <t:\d+:R> by <@1186370477606838375>/);
+  assert.match(embeds[1].toJSON().title, /Page 2\/3/);
+  assert.match(shown[0].value, /100000000000000000/);
+  assert.deepEqual(createAuthorizedUsersEmbeds([]), []);
 });
 
 test("/ping reports gateway latency, round trip, uptime, and version", () => {
@@ -358,10 +427,9 @@ test("/ping reports gateway latency, round trip, uptime, and version", () => {
 
 test("every command except the owner-only admin panel requires granted access", () => {
   const registered = commands.map((command) => command.toJSON().name);
-  // /reset password is self-service: every member may reset their own password.
   assert.deepEqual(
     registered.filter((name) => !ACCESS_CONTROLLED_COMMANDS.has(name)),
-    ["ping", "admin", "reset"],
+    ["ping", "admin"],
   );
   for (const name of ["background", "badge", "groups", "changelog", "info"]) {
     assert.ok(ACCESS_CONTROLLED_COMMANDS.has(name), `${name} must require access`);
@@ -567,18 +635,19 @@ test("Exploit Watcher flags an account whose linked Discord accounts are flagged
   );
 });
 
-test("the admin panel lists authorized users in its own dropdown", () => {
-  const menu = createAuthorizedUsersMenu().toJSON().components[0];
-  assert.equal(menu.custom_id, "admin-authorized-user");
-  assert.ok(menu.options.some(({ value }) => value === "1186370477606838375"));
-});
-
 test("the cooldown uses a live Discord countdown", () => {
   assert.match(createCooldownEmbed(30_000).toJSON().description, /<t:\d+:R>/);
 });
 
+test("the expired pager uses a registered embed color", () => {
+  const embed = createPaginationExpiredEmbed().toJSON();
+  assert.equal(embed.title, "Pagination Expired");
+  assert.match(embed.description, /expired/);
+});
+
 test("admin modal and color menus provide selectable access and appearance settings", () => {
   const accessModal = createAdminModal("authorize-user").toJSON();
+  const roleModal = createAdminModal("authorize-role").toJSON();
   const presenceModal = createAdminModal("presence").toJSON();
   const adminActions = createAdminPanelMenu().toJSON().components[0].options;
   const pageCount = Math.ceil(COLOR_TARGETS.length / COLOR_TARGET_PAGE_SIZE);
@@ -587,7 +656,15 @@ test("admin modal and color menus provide selectable access and appearance setti
   );
   const targets = targetPages.flat().filter(({ value }) => !["__next__", "__previous__"].includes(value));
   const colors = createColorMenu("Background Check").toJSON().components[0].options;
-  assert.equal(accessModal.components.length, 1);
+  assert.equal(accessModal.components.length, 2, "the user form also takes the optional Roblox username");
+  assert.equal(accessModal.components[1].components[0].custom_id, "roblox_username");
+  assert.equal(accessModal.components[1].components[0].required, false);
+  assert.match(accessModal.components[1].components[0].label, /Roblox username/);
+  const connectedModal = createAdminModal("authorize-user", true).toJSON();
+  assert.equal(connectedModal.components[1].components[0].required, true, "the username is the link between both products");
+  assert.match(connectedModal.components[1].components[0].label, /required/);
+  assert.equal(roleModal.components.length, 1, "a role cannot be linked to a Roblox account");
+  assert.match(roleModal.components[0].components[0].placeholder, /Copy Role ID/);
   assert.ok(accessModal.components.every((row) => row.components[0].label.length <= 45));
   assert.deepEqual(targets.map(({ value }) => value), COLOR_TARGETS);
   assert.ok(!COLOR_TARGETS.includes("EVERY EMBED"));
@@ -614,6 +691,33 @@ test("admin modal and color menus provide selectable access and appearance setti
   assert.equal(presenceModal.components[0].components[0].custom_id, "activities");
   assert.match(presenceModal.components[0].components[0].value, /\n|SergeantGuruV2/);
   assert.ok(adminActions.some(({ value }) => value === "presence"));
+  assert.ok(
+    adminActions.some(({ value }) => value === "deauthorize-user"),
+    "the by-ID fallback keeps removal available past the first 25 names",
+  );
+});
+
+test("removal and result embeds use registered color targets", () => {
+  const entry = {
+    userId: "1154853004676178092",
+    username: "helper",
+    authorizedById: "1186370477606838375",
+    authorizedAt: "2026-11-22 14:13:00",
+  };
+  const confirm = createRemoveConfirmEmbed(entry).toJSON();
+  assert.equal(confirm.title, "Remove Access");
+  assert.ok(confirm.fields.some(({ name }) => name === "Discord ID"));
+  assert.ok(confirm.fields.some(({ name }) => name === "CyberGuard Helper"));
+
+  const result = createAccessResultEmbed(
+    "authorize",
+    "<@1154853004676178092>",
+    "Access granted.",
+    { state: "granted", message: "Linked to the site." },
+  ).toJSON();
+  assert.equal(result.title, "Authorization Updated");
+  assert.equal(result.fields.find(({ name }) => name === "SergeantGuruV2").value, "Access granted.");
+  assert.equal(result.fields.find(({ name }) => name === "CyberGuard Helper").value, "Linked to the site.");
 });
 
 test("interaction log embeds use the same fields for allowed and denied access", () => {

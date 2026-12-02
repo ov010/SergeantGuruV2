@@ -77,24 +77,26 @@ DMs. DM use requires **Guild Install** and **User Install** to be enabled under
 the application's **Installation** settings in the Discord Developer Portal.
 `/api` runs live reachability checks for Discord, Roblox, XTracker, and Roblox
 Watcher. Each authorized user can run 10 access-controlled commands per UTC
-day; the owner is exempt and `/info` shows what is left. The owner can use
-`/admin` to open the access, bot status and color settings panel; its second
-dropdown shows each authorized user's profile picture, Discord ID, who granted
-access, and when. The bot status can be set to Online, Idle, Do Not Disturb or
-Invisible and is saved across restarts.
+day; the owner is exempt and `/info` shows what is left. `/admin` opens a
+private owner panel that lists authorized users directly in its embeds, 20 per
+page with Previous/Next — username, Discord ID, who granted access and when —
+instead of hiding them behind a dropdown. Buttons grant user or role access and refresh the panel; the
+menu holds deauthorization, the bot status, the rotating presence and the embed
+colors. Removing a user asks for confirmation first. The bot status can be set
+to Online, Idle, Do Not Disturb or Invisible and is saved across restarts.
 Authorization, daily usage, and settings remain in
 `api-server/bot/data/authorizations.sqlite3`.
 
-**CyberGuard Helper password reset.** `/reset password` asks the CyberGuard
-Helper site to reset the password for the account linked to your Discord ID and
-shows the new default password in a private reply. The site then makes you pick
-your own and signs out older sessions. The bot never DMs passwords, because
-Discord only lets a bot DM a user it shares a server with. Set
-`CYBERGUARD_BASE_URL` (for example `https://cyberguard.example.com`) and
-`CYBERGUARD_INTEGRATION_TOKEN` in `.env`, and set the same token on the Worker
+**One grant opens both products.** With `CYBERGUARD_BASE_URL` (for example
+`https://cyberguard.example.com`) and `CYBERGUARD_INTEGRATION_TOKEN` set in
+`.env`, `/admin → Authorize user` also grants CyberGuard Helper access: while
+the site is connected the Roblox username field is required, and the bot creates
+or relinks the site account for the same Discord ID in the same step. Removing
+the user in the bot revokes the site account and ends its sessions. Set the same token on the Worker
 as the `CYBERGUARD_INTEGRATION_TOKEN` secret (`npx wrangler secret put
-CYBERGUARD_INTEGRATION_TOKEN`). Without both values the command reports that
-the service is not configured.
+CYBERGUARD_INTEGRATION_TOKEN`). Without both values the bot still grants bot
+access and says the site is not connected. Roles cannot be linked to the site
+because they have no Roblox username.
 
 Any embed with more than fifteen lines of information is split across pages with
 Previous and Next buttons; `/info`, `/changelog`, and `/search` paginate.
