@@ -45,6 +45,7 @@ const {
   createInfoEmbed,
   formatExploitWatcher,
   formatDiscordAccountSection,
+  formatBadgeAccountSummary,
   watcherGuildReasons,
   formatWatcherEvidence,
   createPingEmbed,
@@ -108,6 +109,12 @@ test("registers only the retained commands", () => {
   const profileOptions = registered.find(({ name }) => name === "profile").options;
   assert.equal(profileOptions[0].name, "username");
   assert.equal(profileOptions[0].required, true);
+});
+
+test("badge count account labels match the background report", () => {
+  const summary = formatBadgeAccountSummary({ id: 123 }, new Date("2020-01-02T03:04:05Z"));
+  assert.match(summary, /^\*\*Roblox User ID:\*\* `123`/);
+  assert.match(summary, /\*\*Account Created:\*\* <t:\d+:D> \(<t:\d+:R>\)/);
 });
 
 test("the Discord account section shows identity, mention, and Hammer Time creation", () => {
@@ -272,6 +279,7 @@ test("admin controls describe every action and keep the owner out of deauthoriza
     ["deauthorize-user", "customize", "status", "presence"],
   );
   assert.equal(menu.options.find(({ value }) => value === "deauthorize-user").label, "Deauthorize user");
+  assert.equal(menu.options.find(({ value }) => value === "deauthorize-user").description, "Deauthorize a user by Discord ID.");
 
   // Removal is the only user picker; the owner can never be chosen.
   const entries = [
@@ -302,6 +310,13 @@ test("the admin panel can change the bot status", () => {
   const menu = createStatusMenu().toJSON().components[0];
   assert.equal(menu.custom_id, "admin-status");
   assert.deepEqual(menu.options.map(({ value }) => value), ["online", "idle", "dnd", "invisible"]);
+  assert.deepEqual(menu.options.map(({ label }) => label), ["Online", "Idle", "Do Not Disturb", "Invisible"]);
+  assert.deepEqual(menu.options.map(({ description }) => description), [
+    "Show as available to everyone.",
+    "Show as away from the keyboard.",
+    "Show as busy and hide notifications.",
+    "Stay connected but appear offline.",
+  ]);
   assert.ok(createAdminPanelMenu().toJSON().components[0].options.some(({ value }) => value === "status"));
 });
 
@@ -427,8 +442,8 @@ test("the authorized-user list shows every grant across as many embeds as needed
 test("/ping reports gateway latency, round trip, uptime, and version", () => {
   const embed = createPingEmbed({ gatewayMs: 42, roundtripMs: 7, uptimeSeconds: 3661 }).toJSON();
   assert.equal(embed.title, "Ping");
-  assert.match(embed.description, /42ms/);
-  assert.match(embed.description, /7ms/);
+  assert.match(embed.description, /\*\*Discord Gateway:\*\* 42ms/);
+  assert.match(embed.description, /\*\*Round Trip:\*\* 7ms/);
   assert.equal(embed.fields.find(({ name }) => name === "Uptime").value, "1h 1m 1s");
   assert.equal(embed.fields.find(({ name }) => name === "Version").value, BOT_VERSION);
   assert.match(embed.footer.text, /^SergeantGuruV2 \| \d{2}:\d{2}Z \| ID: /);
@@ -918,6 +933,7 @@ test("/search embeds every matching log and pagination never drops a result", ()
     json[0].description,
     `Found ${total} matching interactions for **tester** across 1,234 scanned log messages.`,
   );
+  assert.ok(json.slice(1).every(({ description }) => description === undefined), "the summary stays on the first page");
   assert.match(json[0].title, /^Search Results — tester \(Page 1\/\d+\)$/);
   for (const page of json) {
     assert.ok(page.fields.length <= 25, "each page must respect Discord's 25-field limit");

@@ -79,11 +79,12 @@ DMs. DM use requires **Guild Install** and **User Install** to be enabled under
 the application's **Installation** settings in the Discord Developer Portal.
 `/api` runs live reachability checks for Discord, Roblox, Roblox Open Cloud,
 XTracker, Roblox Watcher, and Exploit Watcher. Each authorized user can run 10
-access-controlled commands per UTC day; the owner is exempt and `/info` shows what is left. `/admin` opens an
-owner-only control panel whose responses are public. It lists authorized users
-directly in its embeds, 20 per page with Previous/Next — username, Discord ID, who granted
-access and when — instead of hiding them behind a dropdown. Buttons grant user
-access and refresh the panel; the menu holds deauthorization, the bot status,
+access-controlled commands per UTC day; the owner is exempt and `/info` shows
+what is left. `/admin` opens an owner-only control panel whose responses are
+public. It lists authorized users directly in its embeds, 20 per page with
+Previous/Next — username, Discord ID, who granted access and when — instead of
+hiding them behind a dropdown. Buttons grant user access and refresh the panel;
+the menu holds deauthorization, the bot status,
 the rotating presence and the embed colors. Deauthorizing a user asks for
 confirmation first. The bot status can be set to Online, Idle, Do Not Disturb or
 Invisible and is saved across restarts.
@@ -95,8 +96,9 @@ Authorization, daily usage, and settings remain in
 `.env`, `/admin → Authorize user` also grants CyberGuard Helper access: while
 the site is connected the Roblox username field is required, and the bot creates
 or relinks the site account for the same Discord ID in the same step.
-Deauthorizing the user in the bot revokes the site account and ends its sessions. Set the same token on the Worker
-as the `CYBERGUARD_INTEGRATION_TOKEN` secret (`npx wrangler secret put
+Deauthorizing the user in the bot revokes the site account and ends its
+sessions. Set the same token on the Worker as the
+`CYBERGUARD_INTEGRATION_TOKEN` secret (`npx wrangler secret put
 CYBERGUARD_INTEGRATION_TOKEN`). Without both values the bot still grants bot
 access and says the site is not connected.
 
@@ -104,8 +106,9 @@ Any embed with more than fifteen lines of information is split across pages with
 Previous and Next buttons; `/info`, `/changelog`, and `/search` paginate.
 `/api` always sends all integration statuses in one embed. Any member can use
 those buttons, and the page data is stored in the authorization database so
-paging still works after a bot restart. Pages target fifteen lines but keep the description and each field whole,
-so a page can show more than fifteen lines when a related block needs it.
+paging still works after a bot restart. Pages target fifteen lines but keep the
+description and each field whole, so a page can show more than fifteen lines
+when a related block needs it.
 Interaction logs are exempt: every log is sent as one complete embed. The
 `/background check` report splits long content across embed pages titled
 `Background Check — <username> (Page X/Y)`; `/badge count`, `/groups`, and

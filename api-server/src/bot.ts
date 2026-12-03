@@ -120,6 +120,12 @@ const PRESENCE_STATUS_LABELS: Record<PresenceStatus, string> = {
   dnd: "Do Not Disturb",
   invisible: "Invisible",
 };
+const PRESENCE_STATUS_DESCRIPTIONS: Record<PresenceStatus, string> = {
+  online: "Show as available to everyone.",
+  idle: "Show as away from the keyboard.",
+  dnd: "Show as busy and hide notifications.",
+  invisible: "Stay connected but appear offline.",
+};
 const DEFAULT_PRESENCE_STATUS: PresenceStatus = "online";
 const EMBED_ROLES: Record<string, [string, string]> = {
   "Background Check": ["embed_color_background_check", "Blurple"],
@@ -678,7 +684,7 @@ export function createAdminPanelMenu(): ActionRowBuilder<StringSelectMenuBuilder
     .setCustomId("admin-panel")
     .setPlaceholder("More admin actions")
     .addOptions(
-      { label: "Deauthorize user", value: "deauthorize-user", description: "Deauthorize a user who is past the deauthorize menu's first 25." },
+      { label: "Deauthorize user", value: "deauthorize-user", description: "Deauthorize a user by Discord ID." },
       { label: "Change colors", value: "customize", description: "Change embed and chart colors." },
       { label: "Change bot status", value: "status", description: "Set Online, Idle, Do Not Disturb, or Invisible." },
       { label: "Change rotating presence", value: "presence", description: "Edit the bot's rotating status messages." },
@@ -757,6 +763,7 @@ export function createStatusMenu(): ActionRowBuilder<StringSelectMenuBuilder> {
     .addOptions(PRESENCE_STATUSES.map((status) => ({
       label: PRESENCE_STATUS_LABELS[status],
       value: status,
+      description: PRESENCE_STATUS_DESCRIPTIONS[status],
       default: status === getPresenceStatus(),
     })));
   return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu);
@@ -2254,6 +2261,13 @@ async function backgroundCheck(
   };
 }
 
+export function formatBadgeAccountSummary(user: { id: number | string }, created: Date | undefined): string {
+  return [
+    `**Roblox User ID:** \`${user.id}\``,
+    `**Account Created:** ${created ? `${discordTimestamp(created, "D")} (${discordTimestamp(created, "R")})` : "Unknown"}`,
+  ].join("\n");
+}
+
 async function badgeCountReport(username: string, signal: AbortSignal): Promise<{ embed: EmbedBuilder; image?: AttachmentBuilder }> {
   const user = await resolveUser(username, signal);
   const [details, badges, avatar] = await Promise.all([
@@ -2270,10 +2284,7 @@ async function badgeCountReport(username: string, signal: AbortSignal): Promise<
   const embed = new EmbedBuilder()
     .setTitle(`Badge Count — ${user.name}`)
     .setURL(`https://www.roblox.com/users/${user.id}/profile`)
-    .setDescription([
-      `Roblox User ID \`${user.id}\``,
-      `Roblox Account Created ${created ? `${discordTimestamp(created, "D")} (${discordTimestamp(created, "R")})` : "Unknown"}`,
-    ].join("\n"))
+    .setDescription(formatBadgeAccountSummary(user, created))
     .setColor(embedColor("Badge Count"))
     .setFooter({ text: footer() });
   if (avatar) embed.setThumbnail(avatar.url);
@@ -3232,31 +3243,36 @@ export function createSearchResultEmbeds(
     : `in the latest ${scanned.toLocaleString("en-US")} log messages (search limit reached)`;
   const summary = `Found ${results.length.toLocaleString("en-US")} matching ${results.length === 1 ? "interaction" : "interactions"} for **${query}** ${scope}.`;
   const description = summary.slice(0, 4096);
-  // Each result is four lines, so keep to the same 15-line page target as the
-  // rest of the bot. This also stays under Discord's 25-field embed limit.
-  const resultsPerPage = Math.max(1, Math.floor(PAGE_LINE_LIMIT / 4));
-  const pages: EmbedBuilder[] = [];
-  for (let offset = 0; offset < results.length; offset += resultsPerPage) {
-    const chunk = results.slice(offset, offset + resultsPerPage);
-    const page = makeEmbed("Search Results", description);
-    page.addFields(chunk.map((result, index) => ({
-      name: `Result ${offset + index + 1}`,
-      value: [
+  const blocks: PageBlock[] = [
+    { kind: "description", lines: [description] },
+    ...results.map((result, index) => ({
+      kind: "field" as const,
+      name: `Result ${index + 1}`,
+      lines: [
         `**${result.action.slice(0, 250)}** — ${formatAccess(result.access)}`,
         `User: ${result.user.slice(0, 100)} (${result.userId})`,
         `Interaction ID: ${result.interactionId}`,
         `[Jump to log message](${result.url})`,
-      ].join("\n"),
+      ],
       inline: false,
-    })));
-    pages.push(page);
-  }
-  pages.forEach((page, index) => {
-    page.setTitle(pages.length > 1
-      ? pagedTitle(`Search Results — ${query}`, index + 1, pages.length)
+    })),
+  ];
+  const pageBlocks = paginateBlocks(blocks);
+  return pageBlocks.map((group, index) => {
+    const pageDescription = group.find((block): block is Extract<PageBlock, { kind: "description" }> => block.kind === "description");
+    const fields = group.filter((block): block is Extract<PageBlock, { kind: "field" }> => block.kind === "field");
+    const page = makeEmbed("Search Results", description);
+    if (!pageDescription) page.setDescription(null);
+    page.setTitle(pageBlocks.length > 1
+      ? pagedTitle(`Search Results — ${query}`, index + 1, pageBlocks.length)
       : `Search Results — ${query}`);
+    page.addFields(fields.map((field) => ({
+      name: field.name.slice(0, 256),
+      value: field.lines.join("\n").slice(0, 1024) || "\u200b",
+      inline: field.inline,
+    })));
+    return page;
   });
-  return pages;
 }
 
 export function matchesInteractionLog(
@@ -3440,7 +3456,7 @@ export interface PingSnapshot {
 export function createPingEmbed(info: PingSnapshot): EmbedBuilder {
   return makeEmbed(
     "Ping",
-    [`**Discord Gateway** ${info.gatewayMs}ms`, `**Round Trip** ${info.roundtripMs}ms`].join("\n"),
+    [`**Discord Gateway:** ${info.gatewayMs}ms`, `**Round Trip:** ${info.roundtripMs}ms`].join("\n"),
   ).addFields(
     { name: "Uptime", value: formatUptime(info.uptimeSeconds), inline: true },
     { name: "Status", value: "Online", inline: true },
