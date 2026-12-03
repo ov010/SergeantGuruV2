@@ -513,31 +513,18 @@ function authorizationDate(value: string): Date | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date;
 }
 
-function authorizationTargetLabel(type: "user" | "role", id: string): string {
-  if (type === "user") {
-    const user = client.users.cache.get(id);
-    return user ? `${user.tag} (${id})` : `Discord user ${id}`;
-  }
-  const role = [...client.guilds.cache.values()]
-    .map((guild) => guild.roles.cache.get(id))
-    .find((candidate) => Boolean(candidate));
-  return role ? `${role.name} (${id})` : `Discord role ${id}`;
+function authorizationTargetLabel(id: string): string {
+  const user = client.users.cache.get(id);
+  return user ? `${user.tag} (${id})` : `Discord user ${id}`;
 }
 
-function addAuthorization(table: "authorized_users" | "authorized_roles", id: string): boolean {
-  const column = table === "authorized_users" ? "discord_user_id" : "discord_role_id";
-  const result = db.prepare(`INSERT OR IGNORE INTO ${table} (${column}, authorized_by) VALUES (?, ?)`).run(id, OWNER_ID);
+function addUserAuthorization(id: string): boolean {
+  const result = db.prepare("INSERT OR IGNORE INTO authorized_users (discord_user_id, authorized_by) VALUES (?, ?)").run(id, OWNER_ID);
   return result.changes > 0;
 }
 
-function removeAuthorization(table: "authorized_users" | "authorized_roles", id: string): boolean {
-  const column = table === "authorized_users" ? "discord_user_id" : "discord_role_id";
-  return db.prepare(`DELETE FROM ${table} WHERE ${column} = ?`).run(id).changes > 0;
-}
-
-function adminPanelList(lines: string[]): string {
-  const value = formatDataList(lines, lines.length);
-  return value.length <= 1024 ? value : `${value.slice(0, 1023)}…`;
+function removeUserAuthorization(id: string): boolean {
+  return db.prepare("DELETE FROM authorized_users WHERE discord_user_id = ?").run(id).changes > 0;
 }
 
 export interface AuthorizedUserEntry {
@@ -571,7 +558,6 @@ async function loadAuthorizedUserEntries(): Promise<AuthorizedUserEntry[]> {
 
 export interface AdminPanelSnapshot {
   authorizedUsers: number;
-  authorizedRoles: string[];
   cyberGuard: { configured: boolean; siteUrl?: string };
 }
 
@@ -593,11 +579,6 @@ export function createAdminPanelEmbed(snapshot: AdminPanelSnapshot): EmbedBuilde
       inline: false,
     },
     {
-      name: `Authorized roles (${snapshot.authorizedRoles.length})`,
-      value: snapshot.authorizedRoles.length ? adminPanelList(snapshot.authorizedRoles) : NONE,
-      inline: false,
-    },
-    {
       name: "CyberGuard Helper",
       value: snapshot.cyberGuard.configured
         ? `Configured${snapshot.cyberGuard.siteUrl ? ` for ${snapshot.cyberGuard.siteUrl}` : ""}. Granting a user checks the connection and links the site account.`
@@ -610,12 +591,10 @@ export function createAdminPanelEmbed(snapshot: AdminPanelSnapshot): EmbedBuilde
         ? [
           "**Authorize user** asks for the Discord ID and the member's Roblox username.",
           "That one step unlocks SergeantGuruV2 and creates or relinks their CyberGuard Helper account.",
-          "**Authorize role** opens the bot to everyone with that role. A role has no Roblox username, so it cannot be linked to the site.",
         ].join("\n")
         : [
           "**Authorize user** asks for the Discord ID and an optional Roblox username.",
           "Connect CyberGuard Helper above to make that username grant both products in one step.",
-          "**Authorize role** opens the bot to everyone with that role.",
         ].join("\n"),
       inline: false,
     },
@@ -684,10 +663,6 @@ export function createAdminQuickActions(): ActionRowBuilder<ButtonBuilder> {
       .setLabel("Authorize user")
       .setStyle(ButtonStyle.Success),
     new ButtonBuilder()
-      .setCustomId("admin-quick:authorize-role")
-      .setLabel("Authorize role")
-      .setStyle(ButtonStyle.Primary),
-    new ButtonBuilder()
       .setCustomId("admin-quick:refresh")
       .setLabel("Refresh")
       .setStyle(ButtonStyle.Secondary),
@@ -699,8 +674,7 @@ export function createAdminPanelMenu(): ActionRowBuilder<StringSelectMenuBuilder
     .setCustomId("admin-panel")
     .setPlaceholder("More admin actions")
     .addOptions(
-      { label: "Remove user by ID", value: "deauthorize-user", description: "Remove a user who is past the removal menu's first 25." },
-      { label: "Deauthorize role", value: "deauthorize-role", description: "Remove bot access from everyone with a role." },
+      { label: "Deauthorize User", value: "deauthorize-user", description: "Deauthorize a user who is past the removal menu's first 25." },
       { label: "Change colors", value: "customize", description: "Change embed and chart colors." },
       { label: "Change bot status", value: "status", description: "Set Online, Idle, Do Not Disturb, or Invisible." },
       { label: "Change rotating presence", value: "presence", description: "Edit the bot's rotating status messages." },
@@ -896,18 +870,18 @@ export function createAdminModal(action: string, siteConnected = cyberGuardConfi
         ),
       );
   }
-  const isRole = action.endsWith("role");
+  if (action !== "authorize-user" && action !== "deauthorize-user") {
+    throw new Error("Choose a valid admin action.");
+  }
   const modal = new ModalBuilder()
     .setCustomId(`admin-panel:${action}`)
-    .setTitle(`${action.startsWith("deauthorize") ? "Deauthorize" : "Authorize"} ${isRole ? "Role" : "User"}`)
+    .setTitle(`${action.startsWith("deauthorize") ? "Deauthorize" : "Authorize"} User`)
     .addComponents(
       new ActionRowBuilder<TextInputBuilder>().addComponents(
         new TextInputBuilder()
           .setCustomId("discord_id")
-          .setLabel(isRole ? "Role ID" : "Discord ID")
-          .setPlaceholder(isRole
-            ? "Right-click the role → Copy Role ID"
-            : "Right-click the user → Copy User ID")
+          .setLabel("Discord ID")
+          .setPlaceholder("Right-click the user → Copy User ID")
           .setStyle(TextInputStyle.Short)
           .setRequired(true)
           .setMinLength(15)
@@ -2391,7 +2365,6 @@ async function syncCyberGuardAccess(
 }
 
 export function adminPanelPayload(entries: AuthorizedUserEntry[], page = 0) {
-  const roles = authorizedRoleLines();
   // Discord caps a message at 10 embeds and 6,000 characters across all of
   // them, so only one list page is shown at a time; Previous/Next reach the rest.
   const listPages = createAuthorizedUsersEmbeds(entries, cyberGuardConfigured);
@@ -2402,7 +2375,6 @@ export function adminPanelPayload(entries: AuthorizedUserEntry[], page = 0) {
     embeds: [
       createAdminPanelEmbed({
         authorizedUsers: entries.length,
-        authorizedRoles: roles,
         cyberGuard: { configured: cyberGuardConfigured, siteUrl: cyberGuardBaseUrl || undefined },
       }),
       ...(listPage ? [listPage] : []),
@@ -2455,8 +2427,8 @@ export function createAccessResultEmbed(
 // checks isOwner, so a leaked message cannot change anything either.
 export async function sendAdminPanel(interaction: ChatInputCommandInteraction): Promise<void> {
   if (!isOwner(interaction.user.id)) return replyDenied(interaction);
-  // The grant list is private: keep the panel and its timestamps out of the channel.
-  await interaction.deferReply({ ephemeral: true });
+  // The panel is public so the channel can see the current grant list.
+  await interaction.deferReply();
   await interaction.editReply(adminPanelPayload(await loadAuthorizedUserEntries()));
 }
 
@@ -2795,7 +2767,7 @@ async function logInteractionAttempt(interaction: Interaction): Promise<void> {
 async function replyDenied(interaction: ChatInputCommandInteraction): Promise<void> {
   const embed = deniedEmbed("Ask the bot owner to grant access.");
   embed.addFields({ name: "Your Discord ID", value: interaction.user.id, inline: true });
-  await interaction.reply({ embeds: [embed], ephemeral: true });
+  await interaction.reply({ embeds: [embed] });
 }
 
 interface BackgroundCheckRequest {
@@ -3147,7 +3119,7 @@ async function handleCommand(interaction: ChatInputCommandInteraction): Promise<
     const waitMs = commandCooldownRemaining(interaction.user.id);
     if (waitMs > 0) {
       commandGateOutcomes.set(interaction, "limited");
-      await interaction.reply({ embeds: [createCooldownEmbed(waitMs)], ephemeral: true });
+      await interaction.reply({ embeds: [createCooldownEmbed(waitMs)] });
       return;
     }
     const perCommand = COMMAND_DAILY_LIMITS[name];
@@ -3155,14 +3127,14 @@ async function handleCommand(interaction: ChatInputCommandInteraction): Promise<
       const commandUsage = commandDailyUsage(interaction.user.id, name);
       if (!commandUsage.allowed) {
         commandGateOutcomes.set(interaction, "limited");
-        await interaction.reply({ embeds: [createCommandDailyLimitEmbed(commandUsage)], ephemeral: true });
+        await interaction.reply({ embeds: [createCommandDailyLimitEmbed(commandUsage)] });
         return;
       }
     }
     const usage = consumeDailyCommand(interaction.user.id);
     if (!usage.allowed) {
       commandGateOutcomes.set(interaction, "limited");
-      await interaction.reply({ embeds: [createDailyLimitEmbed(usage)], ephemeral: true });
+      await interaction.reply({ embeds: [createDailyLimitEmbed(usage)] });
       return;
     }
     if (perCommand) consumeCommandDailyUsage(interaction.user.id, name);
@@ -3509,18 +3481,6 @@ function formatDataList(lines: string[], total: number): string {
   return `${shown.join("\n")}${omitted ? `\n… and ${omitted} more` : ""}`;
 }
 
-function authorizedRoleLines(): string[] {
-  const rows = db.prepare("SELECT discord_role_id FROM authorized_roles ORDER BY discord_role_id").all() as Array<{ discord_role_id: string }>;
-  const guilds = client.guilds.cache;
-  return rows.map(({ discord_role_id }) => {
-    const names = guilds
-      .map((guild) => guild.roles.cache.get(discord_role_id)?.name)
-      .filter((name): name is string => Boolean(name));
-    const roleName = [...new Set(names)].join(", ").slice(0, 300) || "Unknown role";
-    return `${roleName} — ${discord_role_id}`;
-  });
-}
-
 export interface InfoSnapshot {
   pingMs: number;
   servers: number;
@@ -3595,11 +3555,11 @@ client.on("interactionCreate", async (interaction) => {
         });
       } catch (error) {
         log("Unable to update the paginated message", error);
-        await interaction.followUp({ embeds: [session.pages[page]!], ephemeral: true }).catch(() => undefined);
+        await interaction.followUp({ embeds: [session.pages[page]!] }).catch(() => undefined);
       }
     } else if (interaction.isButton() && interaction.customId.startsWith("admin-quick:")) {
       if (!isOwner(interaction.user.id)) {
-        await interaction.reply({ embeds: [deniedEmbed()], ephemeral: true });
+        await interaction.reply({ embeds: [deniedEmbed()] });
         return;
       }
       const action = interaction.customId.slice("admin-quick:".length);
@@ -3610,14 +3570,14 @@ client.on("interactionCreate", async (interaction) => {
         await interaction.editReply(adminPanelPayload(await loadAuthorizedUserEntries()));
         return;
       }
-      if (action !== "authorize-user" && action !== "authorize-role") {
+      if (action !== "authorize-user") {
         throw new BotError("Choose a valid admin action.");
       }
       recordAdminChange(interaction, `No settings changed; opened ${action}.`);
       await interaction.showModal(createAdminModal(action));
     } else if (interaction.isButton() && interaction.customId.startsWith("admin-page:")) {
       if (!isOwner(interaction.user.id)) {
-        await interaction.reply({ embeds: [deniedEmbed()], ephemeral: true });
+        await interaction.reply({ embeds: [deniedEmbed()] });
         return;
       }
       const page = Number(interaction.customId.slice("admin-page:".length));
@@ -3626,10 +3586,10 @@ client.on("interactionCreate", async (interaction) => {
       await interaction.editReply(adminPanelPayload(await loadAuthorizedUserEntries(), page));
     } else if (interaction.isStringSelectMenu() && interaction.customId === "admin-remove-user") {
       if (!isOwner(interaction.user.id)) {
-        await interaction.reply({ embeds: [deniedEmbed()], ephemeral: true });
+        await interaction.reply({ embeds: [deniedEmbed()] });
         return;
       }
-      await interaction.deferReply({ ephemeral: true });
+      await interaction.deferReply();
       const userId = interaction.values[0];
       if (!userId || !isDiscordUserId(userId)) throw new BotError("Choose a user to remove.");
       const entry = (await loadAuthorizedUserEntries()).find((item) => item.userId === userId);
@@ -3642,7 +3602,7 @@ client.on("interactionCreate", async (interaction) => {
       });
     } else if (interaction.isButton() && interaction.customId.startsWith("admin-remove-confirm:")) {
       if (!isOwner(interaction.user.id)) {
-        await interaction.reply({ embeds: [deniedEmbed()], ephemeral: true });
+        await interaction.reply({ embeds: [deniedEmbed()] });
         return;
       }
       const userId = interaction.customId.slice("admin-remove-confirm:".length);
@@ -3650,7 +3610,7 @@ client.on("interactionCreate", async (interaction) => {
       if (userId === OWNER_ID) throw new BotError("You cannot deauthorize the bot owner.");
       // Acknowledge first: the site call can outlast Discord's 3-second window.
       await interaction.deferUpdate();
-      const changed = removeAuthorization("authorized_users", userId);
+      const changed = removeUserAuthorization(userId);
       const site = await syncCyberGuardAccess("deauthorize", userId);
       recordAdminChange(
         interaction,
@@ -3670,7 +3630,7 @@ client.on("interactionCreate", async (interaction) => {
       });
     } else if (interaction.isButton() && interaction.customId === "admin-remove-cancel") {
       if (!isOwner(interaction.user.id)) {
-        await interaction.reply({ embeds: [deniedEmbed()], ephemeral: true });
+        await interaction.reply({ embeds: [deniedEmbed()] });
         return;
       }
       recordAdminChange(interaction, "No settings changed; access removal cancelled.");
@@ -3680,11 +3640,11 @@ client.on("interactionCreate", async (interaction) => {
       });
     } else if (interaction.isStringSelectMenu() && interaction.customId === "admin-panel") {
       if (!isOwner(interaction.user.id)) {
-        await interaction.reply({ embeds: [deniedEmbed()], ephemeral: true });
+        await interaction.reply({ embeds: [deniedEmbed()] });
         return;
       }
       const action = interaction.values[0];
-      if (!action || !["deauthorize-user", "deauthorize-role", "customize", "status", "presence"].includes(action)) {
+      if (!action || !["deauthorize-user", "customize", "status", "presence"].includes(action)) {
         throw new BotError("Choose a valid admin action.");
       }
       if (action === "status") {
@@ -3692,14 +3652,12 @@ client.on("interactionCreate", async (interaction) => {
         await interaction.reply({
           embeds: [makeEmbed("Bot Status", "Choose the status the bot should show in Discord. Invisible keeps it connected but hides it from member lists.", "Info")],
           components: [createStatusMenu()],
-          ephemeral: true,
         });
       } else if (action === "customize") {
         recordAdminChange(interaction, "No settings changed; opened the color target selector.");
         await interaction.reply({
           embeds: [makeEmbed("Change Embed Colors", "Choose the embed to recolor. Its current color is shown in the menu.", "Info")],
           components: [createColorTargetMenu()],
-          ephemeral: true,
         });
       } else {
         recordAdminChange(interaction, `No settings changed; opened ${action}.`);
@@ -3707,7 +3665,7 @@ client.on("interactionCreate", async (interaction) => {
       }
     } else if (interaction.isStringSelectMenu() && interaction.customId === "admin-status") {
       if (!isOwner(interaction.user.id)) {
-        await interaction.reply({ embeds: [deniedEmbed()], ephemeral: true });
+        await interaction.reply({ embeds: [deniedEmbed()] });
         return;
       }
       const status = interaction.values[0];
@@ -3728,7 +3686,7 @@ client.on("interactionCreate", async (interaction) => {
       });
     } else if (interaction.isStringSelectMenu() && interaction.customId.startsWith("admin-color-target")) {
       if (!isOwner(interaction.user.id)) {
-        await interaction.reply({ embeds: [deniedEmbed()], ephemeral: true });
+        await interaction.reply({ embeds: [deniedEmbed()] });
         return;
       }
       const pageValue = interaction.customId.slice("admin-color-target".length);
@@ -3752,11 +3710,10 @@ client.on("interactionCreate", async (interaction) => {
       await interaction.reply({
         embeds: [makeEmbed("Choose Embed Color", `Choose a color for **${target}**.`, "Info")],
         components: [createColorMenu(target)],
-        ephemeral: true,
       });
     } else if (interaction.isStringSelectMenu() && interaction.customId.startsWith("admin-color-value:")) {
       if (!isOwner(interaction.user.id)) {
-        await interaction.reply({ embeds: [deniedEmbed()], ephemeral: true });
+        await interaction.reply({ embeds: [deniedEmbed()] });
         return;
       }
       const target = interaction.customId.slice("admin-color-value:".length);
@@ -3782,7 +3739,7 @@ client.on("interactionCreate", async (interaction) => {
       });
     } else if (interaction.isModalSubmit() && interaction.customId.startsWith("admin-panel:")) {
       if (!isOwner(interaction.user.id)) {
-        await interaction.reply({ embeds: [deniedEmbed()], ephemeral: true });
+        await interaction.reply({ embeds: [deniedEmbed()] });
         return;
       }
       const action = interaction.customId.slice("admin-panel:".length);
@@ -3803,7 +3760,6 @@ client.on("interactionCreate", async (interaction) => {
             `Saved ${activities.length} rotating presence ${activities.length === 1 ? "activity" : "activities"}.`,
             "Success",
           )],
-          ephemeral: true,
         });
         return;
       }
@@ -3824,7 +3780,7 @@ client.on("interactionCreate", async (interaction) => {
         }
         // Acknowledge before the site call: Discord expires unanswered
         // interactions after 3 seconds and the site may take longer.
-        await interaction.deferReply({ ephemeral: true });
+        await interaction.deferReply();
         let site: CyberGuardSync = {
           state: "not-configured",
           message: "Not connected. Set `CYBERGUARD_BASE_URL` and `CYBERGUARD_INTEGRATION_TOKEN` so one grant opens both the bot and the site.",
@@ -3842,7 +3798,7 @@ client.on("interactionCreate", async (interaction) => {
             return;
           }
         }
-        const changed = addAuthorization("authorized_users", id);
+        const changed = addUserAuthorization(id);
         recordAdminChange(
           interaction,
           `${changed ? "Authorized" : "User already authorized"} ${id}${robloxUsername ? `; CyberGuard Helper ${site.state}` : ""}.`,
@@ -3850,7 +3806,7 @@ client.on("interactionCreate", async (interaction) => {
         await interaction.editReply({
           embeds: [createAccessResultEmbed(
             "authorize",
-            authorizationTargetLabel("user", id),
+            authorizationTargetLabel(id),
             changed ? "Access granted." : "They were already authorized; nothing changed.",
             site,
           )],
@@ -3862,7 +3818,7 @@ client.on("interactionCreate", async (interaction) => {
       if (action === "deauthorize-user") {
         const id = validateDiscordId(interaction.fields.getTextInputValue("discord_id"));
         if (id === OWNER_ID) throw new BotError("You cannot deauthorize the bot owner.");
-        await interaction.deferReply({ ephemeral: true });
+        await interaction.deferReply();
         const entry = (await loadAuthorizedUserEntries()).find((item) => item.userId === id);
         if (!entry) throw new BotError("That user is not authorized.");
         recordAdminChange(interaction, `No settings changed; asked to confirm removing ${id}.`);
@@ -3873,31 +3829,7 @@ client.on("interactionCreate", async (interaction) => {
         });
         return;
       }
-      const match = /^(authorize|deauthorize)-(role)$/.exec(action);
-      if (!match) throw new BotError("Choose a valid admin action.");
-      const operation = match[1]!;
-      const id = validateDiscordId(interaction.fields.getTextInputValue("discord_id"));
-      const table = "authorized_roles" as const;
-      const changed = operation === "authorize" ? addAuthorization(table, id) : removeAuthorization(table, id);
-      recordAdminChange(
-        interaction,
-        changed
-          ? `${operation === "authorize" ? "Authorized" : "Deauthorized"} role ${id}.`
-          : `No change; role ${id} ${operation === "authorize" ? "was already authorized" : "was not authorized"}.`,
-      );
-      const result = operation === "authorize"
-        ? changed ? "is now authorized." : "was already authorized."
-        : changed ? "has been deauthorized." : "was not authorized.";
-      const target = authorizationTargetLabel("role", id);
-      await interaction.reply({
-        embeds: [makeEmbed(
-          "Authorization Updated",
-          `${target} ${result} Roles only open SergeantGuruV2; use **Authorize user** with a Roblox username for CyberGuard Helper.`,
-          "Success",
-        )],
-        components: [createBackToPanelAction()],
-        ephemeral: true,
-      });
+      throw new BotError("Choose a valid admin action.");
     }
   } catch (error) {
     log("Interaction handler failed", error);
@@ -3907,8 +3839,8 @@ client.on("interactionCreate", async (interaction) => {
       if (interaction.deferred && !interaction.replied) {
         await interaction.editReply({ embeds: [embed] }).catch(() => undefined);
       } else {
-        // Admin panels are private, so their validation errors must be too.
-        const payload = { embeds: [embed], ...(isAdminInteraction(interaction) ? { ephemeral: true } : {}) };
+        // Command responses are public, so validation errors are too.
+        const payload = { embeds: [embed] };
         if (interaction.replied) await interaction.followUp(payload).catch(() => undefined);
         else await interaction.reply(payload).catch(() => undefined);
       }

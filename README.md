@@ -77,13 +77,14 @@ DMs. DM use requires **Guild Install** and **User Install** to be enabled under
 the application's **Installation** settings in the Discord Developer Portal.
 `/api` runs live reachability checks for Discord, Roblox, XTracker, and Roblox
 Watcher. Each authorized user can run 10 access-controlled commands per UTC
-day; the owner is exempt and `/info` shows what is left. `/admin` opens a
-private owner panel that lists authorized users directly in its embeds, 20 per
-page with Previous/Next — username, Discord ID, who granted access and when —
-instead of hiding them behind a dropdown. Buttons grant user or role access and refresh the panel; the
-menu holds deauthorization, the bot status, the rotating presence and the embed
-colors. Removing a user asks for confirmation first. The bot status can be set
-to Online, Idle, Do Not Disturb or Invisible and is saved across restarts.
+day; the owner is exempt and `/info` shows what is left. `/admin` opens a public
+panel whose controls are owner-only. It lists authorized users directly in its
+embeds, 20 per page with Previous/Next — username, Discord ID, who granted
+access and when — instead of hiding them behind a dropdown. Buttons grant user
+access and refresh the panel; the menu holds deauthorization, the bot status,
+the rotating presence and the embed colors. Removing a user asks for
+confirmation first. The bot status can be set to Online, Idle, Do Not Disturb or
+Invisible and is saved across restarts.
 Authorization, daily usage, and settings remain in
 `api-server/bot/data/authorizations.sqlite3`.
 
@@ -95,8 +96,7 @@ or relinks the site account for the same Discord ID in the same step. Removing
 the user in the bot revokes the site account and ends its sessions. Set the same token on the Worker
 as the `CYBERGUARD_INTEGRATION_TOKEN` secret (`npx wrangler secret put
 CYBERGUARD_INTEGRATION_TOKEN`). Without both values the bot still grants bot
-access and says the site is not connected. Roles cannot be linked to the site
-because they have no Roblox username.
+access and says the site is not connected.
 
 Any embed with more than fifteen lines of information is split across pages with
 Previous and Next buttons; `/info`, `/changelog`, and `/search` paginate.

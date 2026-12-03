@@ -1,5 +1,10 @@
 # Change Log
 
+## 2.0.68 - 2026-12-03
+- Removed **Authorize role** and **Deauthorize role** from `/admin`; the panel no longer lists or manages role grants. Existing role grants are left in place.
+- Renamed the **Remove user by ID** menu action to **Deauthorize User**.
+- Command replies, including the `/admin` panel, are now public instead of ephemeral.
+
 ## 2.0.67 - 2026-12-02
 - Removed the CyberGuard Helper password reset: `/reset password`, the password bridge and the credential embed are gone now that the site signs in with Discord only.
 - `/admin` now lists authorized users directly in its embeds, 20 per page with Previous/Next and their Discord ID, who granted access and when, instead of opening a separate view from a dropdown. The panel is private to the owner and adds **Authorize user**, **Authorize role** and **Refresh** buttons, a user picker for removal with a confirmation step (plus removal by ID), and clearer counts and site status.
