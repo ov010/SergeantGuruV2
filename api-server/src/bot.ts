@@ -66,7 +66,6 @@ const DIVISION_HISTORY_TABS = [
   { division: "Secret Service", code: "SS", tab: "SS-RobloxHistory" },
 ] as const;
 const NONE = "None";
-const SECTION_DIVIDER = "═".repeat(24);
 const MAX_RATE_LIMIT_RETRIES = 5;
 const BACKGROUND_CHECK_TIMEOUT_MS = 60_000;
 const DATA_DIR = fileURLToPath(new URL("../bot/data/", import.meta.url));
@@ -125,7 +124,7 @@ const DEFAULT_PRESENCE_STATUS: PresenceStatus = "online";
 const EMBED_ROLES: Record<string, [string, string]> = {
   "Background Check": ["embed_color_background_check", "Blurple"],
   "Badge Count": ["embed_color_badge_count", "Yellow"],
-  "CBRN Groups": ["embed_color_groups", "Blue"],
+  "Groups": ["embed_color_groups", "Blue"],
   "Profile": ["embed_color_profile", "Blue"],
   "Could Not Load Profile": ["embed_color_profile_error", "Orange"],
   "Bot Interaction": ["embed_color_interaction_log", "Blurple"],
@@ -153,7 +152,7 @@ const EMBED_ROLES: Record<string, [string, string]> = {
   "Bot Status Updated": ["embed_color_bot_status_result", "Green"],
   "Invalid Search Query": ["embed_color_search_invalid", "Orange"],
   "No Interactions Found": ["embed_color_search_empty", "Orange"],
-  "Interaction Search Results": ["embed_color_search_results", "Green"],
+  "Search Results": ["embed_color_search_results", "Green"],
   "Embed Colors Updated": ["embed_color_admin_color_result", "Green"],
   "Rotating Presence Updated": ["embed_color_presence_result", "Green"],
   "Authorization Updated": ["embed_color_authorization_result", "Green"],
@@ -164,7 +163,7 @@ const EMBED_TITLE_ROLES: Record<string, string> = {
   "Admin Panel": "Admin Panel",
   "Change Embed Colors": "Change Embed Colors",
   "Choose Embed Color": "Choose Embed Color",
-  "Remove Access": "Access Denied",
+  "Deauthorize User": "Access Denied",
   "Access Unchanged": "Bot Status",
   "Authorization Failed": "Command Error",
   "Pagination Expired": "Rate Limit Exceeded",
@@ -224,8 +223,8 @@ const lastCommandAt = new Map<string, number>();
 const interactionContext = new AsyncLocalStorage<string>();
 
 function log(message: string, error?: unknown) {
-  if (error) console.error(`[badge-bot] ${message}`, error);
-  else console.log(`[badge-bot] ${message}`);
+  if (error) console.error(`[SergeantGuruV2] ${message}`, error);
+  else console.log(`[SergeantGuruV2] ${message}`);
 }
 
 // Keep user-facing failures readable even when a thrown value has no message.
@@ -473,7 +472,7 @@ export function createPaginationExpiredEmbed(): EmbedBuilder {
 
 function deniedEmbed(hint?: string): EmbedBuilder {
   const embed = makeEmbed("Access Denied", "You do not have permission to use this command.", "Error");
-  if (hint) embed.addFields({ name: "Need access?", value: hint });
+  if (hint) embed.addFields({ name: "Need Access", value: hint });
   return embed;
 }
 
@@ -572,7 +571,7 @@ export function createAdminPanelEmbed(snapshot: AdminPanelSnapshot): EmbedBuilde
     "Info",
   ).addFields(
     {
-      name: `Authorized users (${snapshot.authorizedUsers})`,
+      name: `Authorized Users (${snapshot.authorizedUsers})`,
       value: snapshot.authorizedUsers
         ? "Authorized users appear below, with who granted access and when."
         : "Nobody yet. Use **Authorize user** to add someone.",
@@ -586,7 +585,7 @@ export function createAdminPanelEmbed(snapshot: AdminPanelSnapshot): EmbedBuilde
       inline: false,
     },
     {
-      name: "How to grant access",
+      name: "How to Grant Access",
       value: snapshot.cyberGuard.configured
         ? [
           "**Authorize user** asks for the Discord ID and the member's Roblox username.",
@@ -629,7 +628,7 @@ export function createAuthorizedUsersEmbeds(
       ].join("\n"),
       "Info",
     );
-    if (shown.length > 1) embed.setTitle(`Authorized Users (Page ${pageIndex + 1}/${shown.length})`);
+    if (shown.length > 1) embed.setTitle(pagedTitle("Authorized Users", pageIndex + 1, shown.length));
     for (const entry of page) {
       const grantedAt = authorizationDate(entry.authorizedAt);
       const lines = [
@@ -646,7 +645,7 @@ export function createAuthorizedUsersEmbeds(
     }
     if (hidden > 0 && pageIndex === shown.length - 1) {
       embed.addFields({
-        name: `${hidden} more not shown`,
+        name: `${hidden} More Not Shown`,
         value: "Discord shows 180 people per message. The removal menu lists the first 25.",
         inline: false,
       });
@@ -691,8 +690,8 @@ export function createRemoveUserMenu(entries: AuthorizedUserEntry[]): ActionRowB
   const menu = new StringSelectMenuBuilder()
     .setCustomId("admin-remove-user")
     .setPlaceholder(entries.length > removable.length + 1
-      ? `Remove a user's access (${removable.length} of ${entries.length - 1})`
-      : "Remove a user's access")
+      ? `Deauthorize a user (${removable.length} of ${entries.length - 1})`
+      : "Deauthorize a user")
     .addOptions(removable.map((entry) => ({
       label: (entry.username ?? `User ${entry.userId}`).slice(0, 100),
       description: `${entry.userId} • added ${entry.authorizedAt.slice(0, 10)}`.slice(0, 100),
@@ -737,7 +736,7 @@ export function createRemoveConfirmActions(userId: string): ActionRowBuilder<But
   return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`admin-remove-confirm:${userId}`)
-      .setLabel("Remove access")
+      .setLabel("Deauthorize")
       .setStyle(ButtonStyle.Danger),
     new ButtonBuilder()
       .setCustomId("admin-remove-cancel")
@@ -1254,9 +1253,9 @@ function formatGroups(groups: JsonObject[]): string {
 
 export function createGroupsEmbed(username: string, groups: JsonObject[]): EmbedBuilder {
   return new EmbedBuilder()
-    .setTitle(`CBRN Groups — ${username}`)
-    .setColor(embedColor("CBRN Groups"))
-    .addFields({ name: "Ranks & Division", value: formatGroups(groups).slice(0, 1024) })
+    .setTitle(`Groups — ${username}`)
+    .setColor(embedColor("Groups"))
+    .addFields({ name: "Ranks & Divisions", value: formatGroups(groups).slice(0, 1024) })
     .setFooter({ text: footer() });
 }
 
@@ -1264,7 +1263,7 @@ export function createGroupsEmbed(username: string, groups: JsonObject[]): Embed
 export function createProfileLinkEmbed(username: string, userId: string): EmbedBuilder {
   const url = `https://www.roblox.com/users/${userId}/profile`;
   return new EmbedBuilder()
-    .setTitle(username)
+    .setTitle(`Profile — ${username}`)
     .setURL(url)
     .setDescription(url)
     .setColor(embedColor("Profile"))
@@ -1345,7 +1344,7 @@ async function fetchXtracker(userId: string, signal?: AbortSignal): Promise<stri
     for (const [name, response] of [["registry", registryResponse], ["ownership", ownershipResponse]] as const) {
       if (response.ok || response.status === 404) continue;
       hasFailures = true;
-      log(`[x]Tracker ${name} lookup failed (HTTP ${response.status})`);
+      log(`XTracker ${name} lookup failed (HTTP ${response.status})`);
     }
     if (ownershipResponse.ok) {
       const owned = (await ownershipResponse.json() as JsonObject).owned_cheat;
@@ -1364,7 +1363,7 @@ async function fetchXtracker(userId: string, signal?: AbortSignal): Promise<stri
     return blocks.join("\n\n") || NONE;
   } catch (error) {
     if (signal?.aborted) throw error;
-    log("[x]Tracker lookup failed", error);
+    log("XTracker lookup failed", error);
     return "Currently unavailable due to server limitations.";
   }
 }
@@ -1545,7 +1544,7 @@ export function formatDiscordAccountSection(discordId: string | undefined, accou
     ...(discordId ? [`<@${discordId}>`] : []),
     `**Username:** ${account?.username ?? "Unknown"}`,
     `**Display Name:** ${account?.displayName ?? "Unknown"}`,
-    `**User ID:** \`${discordId ?? "Unknown"}\``,
+    `**Discord ID:** \`${discordId ?? "Unknown"}\``,
     `**Account Created:** ${created ? `${discordTimestamp(created, "D")} (${discordTimestamp(created, "R")})` : "Unknown"}`,
   ].join("\n");
 }
@@ -2107,34 +2106,34 @@ async function backgroundCheck(
   let aiAssessment: { chance: number; reason: string } | undefined;
   try {
     if (Date.now() >= altAiRetryAt) {
-    aiAssessment = await assessAltRisk({
-      baseUrl: altAiBaseUrl,
-      model: altAiModel,
-      signal,
-      signals: {
-        baseline_score: ruleRisk,
-        account_age_days: created ? Math.max(0, Math.round((Date.now() - created.getTime()) / 86_400_000)) : null,
-        badge_count: badgeDataAvailable ? badges.length : null,
-        friends: friends.friends,
-        following: friends.following,
-        followers: friends.followers,
-        username_changes: history.length,
-        group_count: groups.length,
-        division_ranks: divisionRanks.slice(0, 10),
-        blacklist_record: blacklist !== NONE,
-        secret_service_record: secret !== NONE,
-        external_records: xtracker !== NONE,
-        avatar_assets: avatarSignals.assetCount,
-        avatar_asset_types: avatarSignals.assetTypeCount,
-        currently_wearing: avatarSignals.wearingCount,
-        inventory_items: inventorySignals.itemCount,
-        inventory_asset_types: inventorySignals.assetTypeCount,
-        gamepasses: inventorySignals.gamepassCount,
-        created_games: gameSignals.created,
-        favorite_games: gameSignals.favorites,
-        inventory_private: inventoryPrivate || inventorySignals.private,
-      },
-    });
+      aiAssessment = await assessAltRisk({
+        baseUrl: altAiBaseUrl,
+        model: altAiModel,
+        signal,
+        signals: {
+          baseline_score: ruleRisk,
+          account_age_days: created ? Math.max(0, Math.round((Date.now() - created.getTime()) / 86_400_000)) : null,
+          badge_count: badgeDataAvailable ? badges.length : null,
+          friends: friends.friends,
+          following: friends.following,
+          followers: friends.followers,
+          username_changes: history.length,
+          group_count: groups.length,
+          division_ranks: divisionRanks.slice(0, 10),
+          blacklist_record: blacklist !== NONE,
+          secret_service_record: secret !== NONE,
+          external_records: xtracker !== NONE,
+          avatar_assets: avatarSignals.assetCount,
+          avatar_asset_types: avatarSignals.assetTypeCount,
+          currently_wearing: avatarSignals.wearingCount,
+          inventory_items: inventorySignals.itemCount,
+          inventory_asset_types: inventorySignals.assetTypeCount,
+          gamepasses: inventorySignals.gamepassCount,
+          created_games: gameSignals.created,
+          favorite_games: gameSignals.favorites,
+          inventory_private: inventoryPrivate || inventorySignals.private,
+        },
+      });
     }
   } catch (error) {
     if (signal.aborted) throw error;
@@ -2162,7 +2161,7 @@ async function backgroundCheck(
   const punishmentRecord = [
     recordPart("Blacklist Records", blacklist),
     recordPart("Secret Service Records", secret),
-    recordPart("[x]Tracker Records", xtracker),
+    recordPart("XTracker Records", xtracker),
   ].join("\n\n");
   const accountSection = [
     `**Roblox User ID:** ${user.id}`,
@@ -2196,7 +2195,7 @@ async function backgroundCheck(
   const discordAccountSection = formatDiscordAccountSection(discordId, discordUser);
   const altRiskSection = [
     `**Roblox Account:** ${risk.score}% — ${band}`,
-    `**Discord User:** ${discordRisk ? `${discordRisk.score}% — ${discordRisk.band}` : "Unknown"}`,
+    `**Discord Account:** ${discordRisk ? `${discordRisk.score}% — ${discordRisk.band}` : "Unknown"}`,
     `**Combined:** ${combinedRisk}% — ${formatRiskBand(combinedRisk)}`,
   ].join("\n");
   const divisionHistorySection = divisionHistory.unavailable
@@ -2207,10 +2206,10 @@ async function backgroundCheck(
   const sections = [
     `## Roblox Account\n${accountSection}`,
     discordAccountSection,
-    `## Alt Risk\n${altRiskSection}${aiNote ? `\n**Roblox AI Note:** ${aiNote.slice(0, 500)}` : ""}`,
-    `## Ranks & Division\n${formatGroups(groups)}`,
+    `## Alt Risk\n${altRiskSection}${aiNote ? `\n**Alt Risk AI Note:** ${aiNote.slice(0, 500)}` : ""}`,
+    `## Ranks & Divisions\n${formatGroups(groups)}`,
     `## Division History\n${divisionHistorySection}`,
-    `## Punishment Record\n${punishmentRecord}\n\n${watcherSections}`,
+    `## Punishment Records\n${punishmentRecord}\n\n${watcherSections}`,
     ...(!image ? [`## Badge Chart\n${badgeChartSection}`] : []),
   ];
   // Keep each embed under Discord's 4,096-character description limit by
@@ -2220,7 +2219,7 @@ async function backgroundCheck(
   let currentPage = "";
   for (const section of sections) {
     const clipped = section.length > DESCRIPTION_LIMIT ? `${section.slice(0, DESCRIPTION_LIMIT - 1)}…` : section;
-    const candidate = currentPage ? `${currentPage}\n${SECTION_DIVIDER}\n${clipped}` : clipped;
+    const candidate = currentPage ? `${currentPage}\n\n${clipped}` : clipped;
     if (candidate.length > DESCRIPTION_LIMIT && currentPage) {
       pages.push(currentPage);
       currentPage = clipped;
@@ -2231,7 +2230,9 @@ async function backgroundCheck(
   if (currentPage) pages.push(currentPage);
   const embeds = pages.map((description, index) => {
     const pageEmbed = new EmbedBuilder()
-      .setTitle(index === 0 ? user.name : `${user.name} (continued)`)
+      .setTitle(pages.length > 1
+        ? pagedTitle(`Background Check — ${user.name}`, index + 1, pages.length)
+        : `Background Check — ${user.name}`)
       .setURL(`https://www.roblox.com/users/${user.id}/profile`)
       .setDescription(`${description}${index === pages.length - 1 ? "\n\n-# New public databases may be added in future updates." : ""}`)
       .setColor(embedColor("Background Check"))
@@ -2262,7 +2263,7 @@ async function badgeCountReport(username: string, signal: AbortSignal): Promise<
   if (signal.aborted) throw signal.reason;
   const created = detailsCreated(details);
   const embed = new EmbedBuilder()
-    .setTitle(user.name)
+    .setTitle(`Badge Count — ${user.name}`)
     .setURL(`https://www.roblox.com/users/${user.id}/profile`)
     .setDescription([
       `Roblox User ID \`${user.id}\``,
@@ -2391,8 +2392,8 @@ export function adminPanelPayload(entries: AuthorizedUserEntry[], page = 0) {
 
 export function createRemoveConfirmEmbed(entry: AuthorizedUserEntry): EmbedBuilder {
   return makeEmbed(
-    "Remove Access",
-    `Remove **${entry.displayName ?? entry.username ?? entry.userId}** (<@${entry.userId}>) from SergeantGuruV2?`,
+    "Deauthorize User",
+    `Deauthorize **${entry.displayName ?? entry.username ?? entry.userId}** (<@${entry.userId}>) from SergeantGuruV2?`,
     "Warning",
   ).addFields(
     { name: "Discord ID", value: `\`${entry.userId}\``, inline: true },
@@ -2626,16 +2627,24 @@ type InteractionLogEntry = {
   changed?: string;
 };
 
+function formatAccess(access: string): string {
+  return access
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((part) => `${part[0]!.toUpperCase()}${part.slice(1)}`)
+    .join(" ");
+}
+
 export function createInteractionLogEmbed(entry: InteractionLogEntry): EmbedBuilder {
   const embed = new EmbedBuilder()
     .setTitle("Bot Interaction")
     .setColor(embedColor("Bot Interaction"))
     .addFields(
       { name: "Action", value: entry.action.slice(0, 1024), inline: true },
-      { name: "Access", value: entry.access.toUpperCase(), inline: true },
+      { name: "Access", value: formatAccess(entry.access), inline: true },
       { name: "User", value: `<@${entry.userId}>`, inline: true },
       { name: "Username", value: entry.user.slice(0, 256) || NONE, inline: true },
-      { name: "User ID", value: entry.userId, inline: true },
+      { name: "Discord ID", value: entry.userId, inline: true },
       { name: "Server", value: entry.server.slice(0, 1024), inline: true },
       { name: "Channel", value: entry.channel.slice(0, 1024), inline: true },
       { name: "Interaction ID", value: entry.interactionId, inline: true },
@@ -2766,7 +2775,7 @@ async function logInteractionAttempt(interaction: Interaction): Promise<void> {
 
 async function replyDenied(interaction: ChatInputCommandInteraction): Promise<void> {
   const embed = deniedEmbed("Ask the bot owner to grant access.");
-  embed.addFields({ name: "Your Discord ID", value: interaction.user.id, inline: true });
+  embed.addFields({ name: "Discord ID", value: interaction.user.id, inline: true });
   await interaction.reply({ embeds: [embed] });
 }
 
@@ -2780,7 +2789,7 @@ async function sendBackgroundCheck(interaction: ChatInputCommandInteraction, req
   const usernameInput = request.username?.trim() ?? "";
   const discordId = parseDiscordId(request.discord?.trim() ?? "");
   if (!discordId) {
-    await interaction.reply({ embeds: [makeEmbed("Invalid Background Query", "Provide a numeric Discord user ID (15-22 digits) in the discord option.", "Warning")] });
+    await interaction.reply({ embeds: [makeEmbed("Invalid Background Query", "Provide a numeric Discord user ID (15-22 digits) in the `discord` option.", "Warning")] });
     return;
   }
   if (!usernameInput) {
@@ -2895,8 +2904,12 @@ async function sendBadgeCount(interaction: ChatInputCommandInteraction, username
 async function sendGroups(interaction: ChatInputCommandInteraction, username: string): Promise<void> {
   if (!isCommandAuthorized(interaction)) return replyDenied(interaction);
   let normalized: string;
-  try { normalized = validateRobloxUsername(username); }
-  catch (error) { await interaction.reply({ embeds: [makeEmbed("Invalid Roblox Username", errorText(error, "Enter a valid Roblox username."), "Warning")] }); return; }
+  try {
+    normalized = validateRobloxUsername(username);
+  } catch (error) {
+    await interaction.reply({ embeds: [makeEmbed("Invalid Roblox Username", errorText(error, "Enter a valid Roblox username."), "Warning")] });
+    return;
+  }
   await interaction.deferReply();
   try {
     const user = await resolveUser(normalized);
@@ -2910,8 +2923,12 @@ async function sendGroups(interaction: ChatInputCommandInteraction, username: st
 async function sendProfileLink(interaction: ChatInputCommandInteraction, username: string): Promise<void> {
   if (!isCommandAuthorized(interaction)) return replyDenied(interaction);
   let normalized: string;
-  try { normalized = validateRobloxUsername(username); }
-  catch (error) { await interaction.reply({ embeds: [makeEmbed("Invalid Roblox Username", errorText(error, "Enter a valid Roblox username."), "Warning")] }); return; }
+  try {
+    normalized = validateRobloxUsername(username);
+  } catch (error) {
+    await interaction.reply({ embeds: [makeEmbed("Invalid Roblox Username", errorText(error, "Enter a valid Roblox username."), "Warning")] });
+    return;
+  }
   await interaction.deferReply();
   try {
     const user = await resolveUser(normalized);
@@ -3037,7 +3054,7 @@ function changelogEntryFields(entry: ChangelogEntry): Array<{ name: string; valu
   const text = entry.descriptions.map((description) => `- ${description}`).join("\n") || "No changes recorded.";
   const chunks = chunkText(text, 1024);
   return chunks.map((value, index) => ({
-    name: `${entry.version} - ${entry.date}${index ? " (cont.)" : ""}`.slice(0, 256),
+    name: `${entry.version} - ${entry.date}${index ? " (continued)" : ""}`.slice(0, 256),
     value,
     inline: false,
   }));
@@ -3061,50 +3078,50 @@ export const commands = [
       .setDescription("Run a full background check with a badge chart.")
       .addStringOption((option) => option
         .setName("username")
-        .setDescription("The Roblox username to check")
+        .setDescription("The Roblox username to check.")
         .setRequired(true))
       .addStringOption((option) => option
         .setName("discord")
-        .setDescription("The Discord user ID this check is for")
+        .setDescription("The Discord user ID this check belongs to.")
         .setRequired(true))),
   new SlashCommandBuilder()
     .setName("badge")
     .setDescription("Generate a Roblox user's badge chart.")
     .addSubcommand((sub) => sub
       .setName("count")
-      .setDescription("Generate the badge chart for one Roblox user.")
+      .setDescription("Generate a badge chart for a Roblox user.")
       .addStringOption((option) => option
         .setName("username")
-        .setDescription("The Roblox username to check")
+        .setDescription("The Roblox username to chart.")
         .setRequired(true))),
-  new SlashCommandBuilder().setName("api").setDescription("Check every connected API and service status."),
+  new SlashCommandBuilder().setName("api").setDescription("Check the status of every connected API and service."),
   new SlashCommandBuilder()
     .setName("groups")
-    .setDescription("Check a user's CBRN groups and ranks.")
+    .setDescription("Check a Roblox user's CBRN groups and ranks.")
     .addStringOption((option) => option
       .setName("username")
-      .setDescription("The Roblox username to check")
+      .setDescription("The Roblox username to check.")
       .setRequired(true)),
   new SlashCommandBuilder()
     .setName("profile")
     .setDescription("Get a Roblox user's profile link.")
     .addStringOption((option) => option
       .setName("username")
-      .setDescription("The Roblox username to link")
+      .setDescription("The Roblox username to link.")
       .setRequired(true)),
-  new SlashCommandBuilder().setName("info").setDescription("Show bot statistics, commands, and health."),
+  new SlashCommandBuilder().setName("info").setDescription("Show bot statistics, commands, and service health."),
   new SlashCommandBuilder()
     .setName("changelog")
     .setDescription("Show recent releases and changes."),
   new SlashCommandBuilder()
     .setName("search")
-    .setDescription("Find every logged interaction by username, user ID, or interaction ID.")
+    .setDescription("Search the interaction log by username, user ID, or interaction ID.")
     .addStringOption((option) => option
       .setName("query")
-      .setDescription("A Discord or Roblox username, Discord user ID, or interaction ID")
+      .setDescription("A Discord username, Roblox username, Discord user ID, or interaction ID.")
       .setRequired(true)),
   new SlashCommandBuilder().setName("ping").setDescription("Check the bot's Discord latency and uptime."),
-  new SlashCommandBuilder().setName("admin").setDescription("Owner only: manage access, bot status, presence and embed colors."),
+  new SlashCommandBuilder().setName("admin").setDescription("Owner-only: manage access, bot status, presence, and embed colors."),
 ].map(configureCommand);
 
 async function handleCommand(interaction: ChatInputCommandInteraction): Promise<void> {
@@ -3188,7 +3205,7 @@ async function handleCommand(interaction: ChatInputCommandInteraction): Promise<
     if (!isCommandAuthorized(interaction)) return replyDenied(interaction);
     const query = interaction.options.getString("query", true).trim();
     if (!query || query.length > 32 || (/^\d+$/.test(query) && !isDiscordUserId(query))) {
-      await interaction.reply({ embeds: [makeEmbed("Invalid Search Query", "Enter a Discord username or a valid 15-to-22-digit Discord user or interaction ID.", "Warning")] });
+      await interaction.reply({ embeds: [makeEmbed("Invalid Search Query", "Enter a Discord username, a 15-22-digit Discord user ID, or an interaction ID.", "Warning")] });
       return;
     }
 
@@ -3213,7 +3230,7 @@ async function handleCommand(interaction: ChatInputCommandInteraction): Promise<
         action: field("Action"),
         access: field("Access"),
         user: field("User"),
-        userId: field("User ID"),
+        userId: field("Discord ID"),
         interactionId: field("Interaction ID"),
         url: message.url,
       };
@@ -3249,15 +3266,11 @@ export function createSearchResultEmbeds(
   const pages: EmbedBuilder[] = [];
   for (let offset = 0; offset < results.length; offset += resultsPerPage) {
     const chunk = results.slice(offset, offset + resultsPerPage);
-    const page = makeEmbed(
-      "Interaction Search Results",
-      pages.length ? "Continued search results." : description,
-      "Success",
-    );
+    const page = makeEmbed("Search Results", description, "Success");
     page.addFields(chunk.map((result, index) => ({
       name: `Result ${offset + index + 1}`,
       value: [
-        `**${result.action.slice(0, 250)}** — ${result.access}`,
+        `**${result.action.slice(0, 250)}** — ${formatAccess(result.access)}`,
         `User: ${result.user.slice(0, 100)} (${result.userId})`,
         `Interaction ID: ${result.interactionId}`,
         `[Jump to log message](${result.url})`,
@@ -3266,6 +3279,11 @@ export function createSearchResultEmbeds(
     })));
     pages.push(page);
   }
+  pages.forEach((page, index) => {
+    page.setTitle(pages.length > 1
+      ? pagedTitle(`Search Results — ${query}`, index + 1, pages.length)
+      : `Search Results — ${query}`);
+  });
   return pages;
 }
 
@@ -3276,7 +3294,7 @@ export function matchesInteractionLog(
   const normalizedQuery = query.trim().toLowerCase();
   const fieldValue = (name: string) => embed.fields.find((field) => field.name === name)?.value?.trim() ?? "";
   const interactionId = fieldValue("Interaction ID");
-  const userId = fieldValue("User ID");
+  const userId = fieldValue("Discord ID") || fieldValue("User ID");
   const username = fieldValue("Username").toLowerCase() || fieldValue("User").toLowerCase();
   const footerId = /\bID: (\d+)(?:$|\s)/.exec(embed.footer?.text ?? "")?.[1];
   // Older logs stored the mention in "User" and the raw username in the footer.
@@ -3337,7 +3355,7 @@ export function commandDescriptions(): string[] {
   });
 }
 
-type ApiState = "Online" | "Offline" | "Degraded" | "Not configured";
+type ApiState = "Online" | "Offline" | "Degraded" | "Not Configured";
 
 interface ApiCheck {
   name: string;
@@ -3365,7 +3383,7 @@ async function probeEndpoint(
   init: RequestInit = {},
   options: { configured?: boolean; onlineStatuses?: number[] } = {},
 ): Promise<ApiCheck> {
-  if (options.configured === false) return { name, state: "Not configured", detail: "Missing credentials" };
+  if (options.configured === false) return { name, state: "Not Configured", detail: "Missing credentials" };
   const start = Date.now();
   try {
     const response = await fetch(url, { ...init, signal: AbortSignal.timeout(API_CHECK_TIMEOUT_MS) });
@@ -3407,7 +3425,7 @@ async function sendApiStatus(interaction: ChatInputCommandInteraction): Promise<
       { configured: Boolean(robloxApiKey), onlineStatuses: [404] },
     ),
     probeEndpoint(
-      "[x]Tracker",
+      "XTracker",
       `${XTRACKER_API}/api/registry/user?id=1`,
       xtrackerApiKey ? { headers: { authorization: `Bearer ${xtrackerApiKey.replace(/^Bearer\s+/i, "")}` } } : {},
       { configured: Boolean(xtrackerApiKey), onlineStatuses: [404] },
@@ -3433,7 +3451,7 @@ export function createApiStatusEmbed(checks: ApiCheck[]): EmbedBuilder {
   const online = checks.filter((check) => check.state === "Online").length;
   return makeEmbed(
     "API Status",
-    `**${online}/${checks.length}** integrations are online. Every service is checked live when you run this command.`,
+    `**${online}/${checks.length}** integrations are online. Every service is checked live when this command runs.`,
     "Info",
   ).addFields(checks.map((check) => ({
     name: `${apiStateIcon(check.state)} ${check.name}`,
@@ -3505,7 +3523,7 @@ export function createInfoEmbed(info: InfoSnapshot): EmbedBuilder {
     { name: "Version", value: BOT_VERSION, inline: true },
     { name: "Ping", value: `${info.pingMs}ms`, inline: true },
     { name: "Servers", value: String(info.servers), inline: true },
-    { name: "Total Users", value: info.totalUsers.toLocaleString("en-US"), inline: true },
+    { name: "Members", value: info.totalUsers.toLocaleString("en-US"), inline: true },
     { name: "Uptime", value: formatUptime(info.uptimeSeconds), inline: true },
     {
       name: "Daily Commands",
@@ -3522,11 +3540,11 @@ export function createInfoEmbed(info: InfoSnapshot): EmbedBuilder {
     { name: "Node.js", value: process.version, inline: true },
     { name: "discord.js", value: "v14", inline: true },
     { name: "Memory", value: `${info.memoryMb.toFixed(1)} MB`, inline: true },
-    { name: "Roblox Public API", value: info.robloxOnline ? "OK" : "N/A", inline: true },
-    { name: "Roblox Open Cloud Key", value: info.robloxCloud ? "OK" : "N/A", inline: true },
-    { name: "[x]Tracker API", value: info.xtracker ? "OK" : "N/A", inline: true },
-    { name: "Roblox Watcher API", value: info.robloxWatcher ? "OK" : "N/A", inline: true },
-    { name: "Exploit Watcher API", value: info.exploitWatcher ? "OK" : "N/A", inline: true },
+    { name: "Roblox API", value: info.robloxOnline ? "Online" : "Not Configured", inline: true },
+    { name: "Roblox Open Cloud", value: info.robloxCloud ? "Online" : "Not Configured", inline: true },
+    { name: "XTracker", value: info.xtracker ? "Online" : "Not Configured", inline: true },
+    { name: "Roblox Watcher", value: info.robloxWatcher ? "Online" : "Not Configured", inline: true },
+    { name: "Exploit Watcher", value: info.exploitWatcher ? "Online" : "Not Configured", inline: true },
   );
 }
 

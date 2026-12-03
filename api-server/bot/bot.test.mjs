@@ -97,7 +97,7 @@ test("registers only the retained commands", () => {
   assert.equal(registered.find(({ name }) => name === "badge").options[0].name, "count");
   assert.equal(registered.find(({ name }) => name === "search").options[0].name, "query");
   assert.equal(registered.find(({ name }) => name === "changelog").options?.length ?? 0, 0);
-  assert.match(registered.find(({ name }) => name === "search").description, /every logged interaction by username, user ID, or interaction ID/);
+  assert.match(registered.find(({ name }) => name === "search").description, /interaction log by username, user ID, or interaction ID/);
   const backgroundOptions = registered.find(({ name }) => name === "background").options[0].options;
   assert.equal(backgroundOptions[0].name, "username");
   assert.equal(backgroundOptions[1].name, "discord");
@@ -119,7 +119,7 @@ test("the Discord account section shows identity, mention, and Hammer Time creat
   assert.match(section, /## Discord Account\n<@987654321098765432>\n\*\*Username:\*\* guru/);
   assert.doesNotMatch(section, /ID Ping/);
   assert.match(section, /\*\*Display Name:\*\* Guru/);
-  assert.match(section, /\*\*User ID:\*\* `987654321098765432`/);
+  assert.match(section, /\*\*Discord ID:\*\* `987654321098765432`/);
   assert.match(section, /\*\*Account Created:\*\* <t:\d+:D> \(<t:\d+:R>\)/);
 });
 
@@ -143,7 +143,7 @@ test("Discord and combined alt risk increase with account age", () => {
 
 test("/profile returns only the Roblox profile link", () => {
   const embed = createProfileLinkEmbed("Guru_Guru1X", "123456789").toJSON();
-  assert.equal(embed.title, "Guru_Guru1X");
+  assert.equal(embed.title, "Profile — Guru_Guru1X");
   assert.equal(embed.url, "https://www.roblox.com/users/123456789/profile");
   assert.equal(embed.description, "https://www.roblox.com/users/123456789/profile");
   assert.equal(embed.fields, undefined, "/profile must not add badges, groups, or records");
@@ -236,11 +236,14 @@ test("every slash command, subcommand, and option has a short description", () =
   for (const command of commands.map((item) => item.toJSON())) {
     assert.ok(command.description?.trim(), `/${command.name} needs a description`);
     assert.ok(command.description.length <= 100, `/${command.name} description is too long for Discord`);
+    assert.match(command.description, /^[A-Z].*\.$/, `/${command.name} description must be one sentence ending in a period`);
     for (const option of command.options ?? []) {
       assert.ok(option.description?.trim(), `/${command.name} ${option.name} needs a description`);
       assert.ok(option.description.length <= 100, `/${command.name} ${option.name} description is too long`);
+      assert.match(option.description, /^[A-Z].*\.$/, `/${command.name} ${option.name} description must end in a period`);
       for (const nested of option.options ?? []) {
         assert.ok(nested.description?.trim(), `/${command.name} ${option.name} ${nested.name} needs a description`);
+        assert.match(nested.description, /^[A-Z].*\.$/, `/${command.name} ${option.name} ${nested.name} description must end in a period`);
       }
     }
     for (const line of commandDescriptions().filter((item) => item.includes(`**/${command.name}`))) {
@@ -302,7 +305,7 @@ test("/admin is limited to the bot owner and lists every authorized user", async
   });
   assert.equal(denied.length, 1);
   assert.equal(denied[0].embeds[0].toJSON().title, "Access Denied");
-  assert.equal(denied[0].embeds[0].toJSON().fields.find(({ name }) => name === "Your Discord ID").value, "999999999999999999");
+  assert.equal(denied[0].embeds[0].toJSON().fields.find(({ name }) => name === "Discord ID").value, "999999999999999999");
   assert.equal(denied[0].ephemeral, undefined, "access denials are public");
   assert.equal(denied[0].components, undefined, "non-owners must not receive the admin menu");
 
@@ -318,7 +321,7 @@ test("/admin is limited to the bot owner and lists every authorized user", async
   const embed = panel.embeds[0].toJSON();
   assert.equal(embed.title, "Admin Panel");
   assert.match(embed.description, /SergeantGuruV2/);
-  assert.match(embed.fields.find(({ name }) => name.startsWith("Authorized users")).value, /appear below/);
+  assert.match(embed.fields.find(({ name }) => name.startsWith("Authorized Users")).value, /appear below/);
   assert.equal(embed.fields.some(({ name }) => name.startsWith("Authorized roles")), false);
   assert.ok(embed.fields.some(({ name }) => name === "CyberGuard Helper"));
   assert.equal(panel.components.length, 2, "quick actions and the settings menu; no empty removal picker");
@@ -347,7 +350,7 @@ test("the authorized list paginates and stays inside Discord's embed limit", () 
   assert.match(embeds[0].toJSON().title, /Authorized Users \(Page 1\/9\)/);
   const last = embeds.at(-1).toJSON();
   assert.equal(last.fields.length, 21, "twenty people plus the overflow note");
-  assert.match(last.fields.at(-1).name, /20 more not shown/);
+  assert.match(last.fields.at(-1).name, /20 More Not Shown/);
   assert.match(last.description, /CyberGuard Helper/);
 
   assert.equal(createAuthorizedUsersEmbeds([]).length, 0);
@@ -381,10 +384,10 @@ test("the admin overview reports the site connection and grant instructions", ()
     cyberGuard: { configured: true, siteUrl: "https://cg.example.com" },
   }).toJSON();
   const field = (name) => embed.fields.find((item) => item.name === name).value;
-  assert.equal(field("Authorized users (2)"), "Authorized users appear below, with who granted access and when.");
+  assert.equal(field("Authorized Users (2)"), "Authorized users appear below, with who granted access and when.");
   assert.equal(embed.fields.some(({ name }) => name.startsWith("Authorized roles")), false);
   assert.match(field("CyberGuard Helper"), /https:\/\/cg\.example\.com/);
-  assert.match(field("How to grant access"), /Roblox username/);
+  assert.match(field("How to Grant Access"), /Roblox username/);
 
   const disconnected = createAdminPanelEmbed({
     authorizedUsers: 0,
@@ -533,6 +536,9 @@ test("/info reports bot statistics and integrations", () => {
   assert.equal(embed.fields.find(({ name }) => name === "Version").value, BOT_VERSION);
   assert.equal(embed.fields.find(({ name }) => name === "Ping").value, "42ms");
   assert.equal(embed.fields.find(({ name }) => name === "Uptime").value, "1h 0s");
+  assert.equal(embed.fields.find(({ name }) => name === "Members").value, "120");
+  assert.equal(embed.fields.find(({ name }) => name === "Roblox API").value, "Online");
+  assert.equal(embed.fields.find(({ name }) => name === "XTracker").value, "Not Configured");
 });
 
 test("watcher sections show the server evidence behind each flag", () => {
@@ -703,7 +709,7 @@ test("removal and result embeds use registered color targets", () => {
     authorizedAt: "2026-11-22 14:13:00",
   };
   const confirm = createRemoveConfirmEmbed(entry).toJSON();
-  assert.equal(confirm.title, "Remove Access");
+  assert.equal(confirm.title, "Deauthorize User");
   assert.ok(confirm.fields.some(({ name }) => name === "Discord ID"));
   assert.ok(confirm.fields.some(({ name }) => name === "CyberGuard Helper"));
 
@@ -735,7 +741,7 @@ test("interaction log embeds use the same fields for allowed and denied access",
     "Access",
     "User",
     "Username",
-    "User ID",
+    "Discord ID",
     "Server",
     "Channel",
     "Interaction ID",
@@ -746,8 +752,8 @@ test("interaction log embeds use the same fields for allowed and denied access",
   assert.equal(denied.title, allowed.title);
   assert.deepEqual(allowed.fields.map(({ name }) => name), expectedFieldNames);
   assert.deepEqual(denied.fields.map(({ name }) => name), expectedFieldNames);
-  assert.equal(allowed.fields[1].value, "ALLOWED");
-  assert.equal(denied.fields[1].value, "DENIED");
+  assert.equal(allowed.fields[1].value, "Allowed");
+  assert.equal(denied.fields[1].value, "Denied");
   assert.equal(allowed.fields[2].value, `<@${fields.userId}>`);
   assert.equal(allowed.fields[3].value, "guru_guru1x");
   assert.equal(allowed.fields[4].value, fields.userId);
@@ -785,6 +791,8 @@ test("/search matches usernames, Discord user IDs, and interaction IDs", () => {
   assert.equal(matchesInteractionLog(embed, "1569668990463385620"), true);
   assert.equal(matchesInteractionLog(embed, "not-a-match"), false);
   assert.equal(matchesInteractionLog(embed, "156966899046338562"), false);
+  const legacy = { ...embed, fields: embed.fields.map((field) => field.name === "Discord ID" ? { ...field, name: "User ID" } : field) };
+  assert.equal(matchesInteractionLog(legacy, "1186370477606838375"), true, "older logs with a User ID field stay searchable");
 });
 
 test("interaction ID is included in embed footers", () => {
@@ -841,8 +849,8 @@ test("paginates embeds without splitting related blocks", () => {
     "no page is created for one trailing field",
   );
   const lastPage = pages.at(-1).toJSON();
-  assert.ok(lastPage.fields.some(({ name }) => name === "Roblox Watcher API"));
-  assert.ok(lastPage.fields.some(({ name }) => name === "Exploit Watcher API"), "the last integration stays with the others");
+  assert.ok(lastPage.fields.some(({ name }) => name === "Roblox Watcher"));
+  assert.ok(lastPage.fields.some(({ name }) => name === "Exploit Watcher"), "the last integration stays with the others");
 
   for (const [index, page] of pages.entries()) {
     const json = page.toJSON();
@@ -894,7 +902,7 @@ test("/search embeds every matching log and pagination never drops a result", ()
     json[0].description,
     `Found ${total} matching interactions for **tester** across 1,234 scanned log messages.`,
   );
-  assert.equal(json[0].title, "Interaction Search Results");
+  assert.match(json[0].title, /^Search Results — tester \(Page 1\/\d+\)$/);
   for (const page of json) {
     assert.ok(page.fields.length <= 25, "each page must respect Discord's 25-field limit");
     assert.match(page.footer.text, /^SergeantGuruV2 \| \d{2}:\d{2}Z \| ID: /);
@@ -927,6 +935,7 @@ test("/search reports when the scan limit was reached", () => {
     url: "https://discord.com/channels/1/2/3",
   };
   const single = createSearchResultEmbeds("tester", [result], 500, true)[0].toJSON();
+  assert.equal(single.title, "Search Results — tester");
   assert.equal(single.description, "Found 1 matching interaction for **tester** across 500 scanned log messages.");
   assert.equal(single.fields.length, 1);
 
@@ -1004,9 +1013,9 @@ test("groups embeds omit the invalid empty description", () => {
   const embed = createGroupsEmbed("Guru_Guru1X", [
     { group: { id: 32619026, name: "CBRN Joint Warfare Operations" }, role: { name: "JWO Auxiliary" } },
   ]).toJSON();
-  assert.equal(embed.title, "CBRN Groups — Guru_Guru1X");
+  assert.equal(embed.title, "Groups — Guru_Guru1X");
   assert.equal(embed.description, undefined);
-  assert.equal(embed.fields[0].name, "Ranks & Division");
+  assert.equal(embed.fields[0].name, "Ranks & Divisions");
   assert.match(embed.fields[0].value, /CBRN Joint Warfare Operations.*JWO Auxiliary/);
   assert.match(
     embed.fields[0].value,
@@ -1081,13 +1090,13 @@ test("api status embed reports every integration state", () => {
   const embed = createApiStatusEmbed([
     { name: "Discord Gateway", state: "Online", detail: "42ms ping" },
     { name: "Roblox Users API", state: "Online", detail: "ok", latencyMs: 88 },
-    { name: "xTracker", state: "Degraded", detail: "not configured", latencyMs: 12 },
+    { name: "XTracker", state: "Not Configured", detail: "Missing credentials", latencyMs: 12 },
   ]).toJSON();
   assert.match(embed.description, /2\/3.*online/);
   assert.deepEqual(embed.fields.map(({ name }) => name), [
     "🟢 Discord Gateway",
     "🟢 Roblox Users API",
-    "🟡 xTracker",
+    "🟡 XTracker",
   ]);
   assert.match(embed.fields[1].value, /88ms/);
 });

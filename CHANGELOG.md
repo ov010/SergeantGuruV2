@@ -1,5 +1,12 @@
 # Change Log
 
+## 2.1.0 - 2026-12-03
+- Revamped the bot presentation: user lookups now use `Command — Username` titles, fixed labels use Title Case, and every command and option description is sentence case ending in a period.
+- Unified `/api` and `/info` on **Online** and **Not Configured**, renamed `[x]Tracker` to **XTracker**, and aligned the interaction log on a **Discord ID** field.
+- Removed the heavy `═` divider from `/background check`; pages now use normal spacing and `(Page X/Y)` titles.
+- Renamed the deauthorization confirmation and button to **Deauthorize User**, removing the old "Remove access" wording.
+- Internal log messages now use the `[SergeantGuruV2]` prefix instead of `[badge-bot]`.
+
 ## 2.0.68 - 2026-12-03
 - Removed **Authorize role** and **Deauthorize role** from `/admin`; the panel no longer lists or manages role grants. Existing role grants are left in place.
 - Renamed the **Remove user by ID** menu action to **Deauthorize User**.

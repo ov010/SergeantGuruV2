@@ -41,7 +41,7 @@ function scheduleBotRestart() {
   setBotProcessStatus("restarting");
   const delay = restartDelayMs;
   restartDelayMs = Math.min(restartDelayMs * 2, 5 * 60_000);
-  logger.warn({ delay }, "Discord bot stopped; scheduling a restart");
+  logger.warn({ delay }, "SergeantGuruV2 bot stopped; scheduling a restart");
   restartTimer = setTimeout(() => {
     restartScheduled = false;
     startBot();
@@ -56,12 +56,12 @@ function startBot() {
     setBotProcessStatus("disabled");
     logger.error(
       { missingSecrets },
-      "Discord badge bot is not starting because required environment variables are missing",
+      "SergeantGuruV2 is not starting because required environment variables are missing",
     );
     return;
   }
 
-  logger.info("Starting the Discord badge bot");
+  logger.info("Starting SergeantGuruV2");
   setBotProcessStatus("starting");
   const child = spawn(process.execPath, [botScriptPath], {
     cwd: botWorkingDirectory,
@@ -76,7 +76,7 @@ function startBot() {
 
   child.once("error", (err) => {
     if (botProcess === child) botProcess = undefined;
-    logger.error({ err }, "Failed to start the Discord badge bot process");
+    logger.error({ err }, "Failed to start the SergeantGuruV2 bot process");
     scheduleBotRestart();
   });
 
@@ -84,7 +84,7 @@ function startBot() {
     if (botProcess === child) botProcess = undefined;
     if (shuttingDown) return;
     setBotProcessStatus("stopped");
-    logger.error({ code, signal }, "Discord badge bot process exited");
+    logger.error({ code, signal }, "SergeantGuruV2 bot process exited");
     scheduleBotRestart();
   });
 }
