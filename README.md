@@ -84,7 +84,7 @@ panel whose controls are owner-only. It lists authorized users directly in its
 embeds, 20 per page with Previous/Next — username, Discord ID, who granted
 access and when — instead of hiding them behind a dropdown. Buttons grant user
 access and refresh the panel; the menu holds deauthorization, the bot status,
-the rotating presence and the embed colors. Removing a user asks for
+the rotating presence and the embed colors. Deauthorizing a user asks for
 confirmation first. The bot status can be set to Online, Idle, Do Not Disturb or
 Invisible and is saved across restarts.
 Authorization, daily usage, and settings remain in
@@ -94,8 +94,8 @@ Authorization, daily usage, and settings remain in
 `https://cyberguard.example.com`) and `CYBERGUARD_INTEGRATION_TOKEN` set in
 `.env`, `/admin → Authorize user` also grants CyberGuard Helper access: while
 the site is connected the Roblox username field is required, and the bot creates
-or relinks the site account for the same Discord ID in the same step. Removing
-the user in the bot revokes the site account and ends its sessions. Set the same token on the Worker
+or relinks the site account for the same Discord ID in the same step.
+Deauthorizing the user in the bot revokes the site account and ends its sessions. Set the same token on the Worker
 as the `CYBERGUARD_INTEGRATION_TOKEN` secret (`npx wrangler secret put
 CYBERGUARD_INTEGRATION_TOKEN`). Without both values the bot still grants bot
 access and says the site is not connected.
@@ -107,8 +107,9 @@ those buttons, and the page data is stored in the authorization database so
 paging still works after a bot restart. Pages target fifteen lines but keep the description and each field whole,
 so a page can show more than fifteen lines when a related block needs it.
 Interaction logs are exempt: every log is sent as one complete embed. The
-`/background check`, `/badge count`, `/groups`, and `/api` reports are also
-sent as single embeds without pagination.
+`/background check` report splits long content across embed pages titled
+`Background Check — <username> (Page X/Y)`; `/badge count`, `/groups`, and
+`/api` are sent as single embeds.
 `/search` scans the full interaction-log history (up to 100,000 messages) and
 returns every matching entry, not just the latest few; if the cap is reached,
 the results say so.
@@ -121,7 +122,8 @@ their IDs.
 The API health endpoint is `http://localhost:<PORT>/api/healthz`.
 
 Use `/changelog` alone to see all recent updates, newest first. Release history
-starts at 2.0.0 and every release increments the patch number by one (2.0.1,
-2.0.2, and so on) so no version is skipped; no version option is needed.
+starts at 2.0.0. Patch releases increment the last number (2.0.1, 2.0.2, and so
+on); larger feature or presentation releases bump the minor version (2.1.0).
+No version is skipped and no version option is needed.
 Whenever making updates, add a newest-first version and date entry with short
 description bullets to `CHANGELOG.md`.

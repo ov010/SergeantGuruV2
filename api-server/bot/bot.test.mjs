@@ -19,8 +19,8 @@ const {
   commandDescriptions,
   commands,
   parseChangelog,
-  createChangelogEmbed,
-  loadChangelogEmbed,
+  createChangelogEmbeds,
+  loadChangelogEmbeds,
   COLOR_TARGETS,
   COLOR_TARGET_PAGE_SIZE,
   createAdminListNav,
@@ -70,6 +70,7 @@ const {
   consumeCommandDailyUsage,
   resetCommandDailyUsage,
   PAGE_LINE_LIMIT,
+  MAX_FIELDS_PER_PAGE,
   buildPagination,
   interactionLogLocations,
   makeBadgeChart,
@@ -160,14 +161,14 @@ test("changelog parses newest-first releases, CRLF bullets, and ignores malforme
 
 test("changelog shows all recent releases newest first without a version", () => {
   const markdown = "## 2.1.0 - 2026-11-13\n- New command\n- New colors\n## 2.0.0 - 2026-11-12\n- Initial release";
-  const recent = createChangelogEmbed(markdown).toJSON();
+  const recent = createChangelogEmbeds(markdown)[0].toJSON();
   assert.equal(recent.title, "Change Log");
   assert.deepEqual(recent.fields.map(({ name }) => name), ["2.1.0 - 2026-11-13", "2.0.0 - 2026-11-12"]);
   assert.equal(recent.fields[0].value, "- New command\n- New colors");
   assert.equal(recent.fields[1].value, "- Initial release");
   assert.match(recent.footer.text, /^SergeantGuruV2 \| \d{2}:\d{2}Z \| ID: /);
-  assert.equal(createChangelogEmbed("").toJSON().title, "Change Log Unavailable");
-  const long = createChangelogEmbed(`## 2.0.0 - 2026-11-12\n- ${"x".repeat(7000)}`).toJSON();
+  assert.equal(createChangelogEmbeds("")[0].toJSON().title, "Change Log Unavailable");
+  const long = createChangelogEmbeds(`## 2.0.0 - 2026-11-12\n- ${"x".repeat(7000)}`)[0].toJSON();
   assert.ok(long.fields.every(({ value }) => value.length <= 1024), "release text must fit Discord field limits");
   assert.equal(long.fields.map(({ value }) => value).join("").length, 7002, "splitting must not drop changelog text");
   assert.ok(COLOR_TARGETS.includes("Change Log"));
@@ -175,24 +176,32 @@ test("changelog shows all recent releases newest first without a version", () =>
 });
 
 test("/changelog paginates releases instead of truncating them", () => {
-  const releases = Array.from({ length: 20 }, (_, index) => `## 2.${index}.0 - 2026-11-01\n- Change ${index}`);
-  const pages = paginateEmbed(createChangelogEmbed(releases.join("\n")));
+  const releases = Array.from({ length: 40 }, (_, index) => `## 2.${index}.0 - 2026-11-01\n- Change ${index}`);
+  const pages = createChangelogEmbeds(releases.join("\n"));
   assert.ok(pages.length > 1, "multiple releases should span multiple pages");
+  assert.ok(pages.length >= 3, "the full field list should paginate instead of stopping at 25 fields");
   for (const page of pages) {
-    assert.match(page.toJSON().footer.text, /^SergeantGuruV2 \| \d{2}:\d{2}Z \| ID: /, "every page keeps the universal footer");
+    const json = page.toJSON();
+    assert.match(json.title, /^Change Log \(Page \d+\/\d+\)$/, "every page carries its number");
+    assert.match(json.footer.text, /^SergeantGuruV2 \| \d{2}:\d{2}Z \| ID: /, "every page keeps the universal footer");
+    assert.ok(json.fields.length <= MAX_FIELDS_PER_PAGE, "each page respects Discord's field limit");
   }
   const shown = pages.flatMap((page) => page.toJSON().fields.map(({ name, value }) => `${name}\n${value}`)).join("\n");
-  for (let index = 0; index < 20; index += 1) {
+  for (let index = 0; index < 40; index += 1) {
     assert.match(shown, new RegExp(`2\\.${index}\\.0`));
     assert.match(shown, new RegExp(`Change ${index}`));
   }
 });
 
 test("changelog loads the repository release notes from the bundled runtime path", async () => {
-  const embed = (await loadChangelogEmbed()).toJSON();
-  assert.equal(embed.title, "Change Log");
-  const text = embed.fields.map(({ name, value }) => `${name}\n${value}`).join("\n");
-  assert.match(text, /2\.0\.0/);
+  const pages = await loadChangelogEmbeds();
+  assert.ok(pages.length > 1, "the full change log spans multiple pages");
+  assert.match(pages[0].toJSON().title, new RegExp(`^Change Log \\(Page 1/${pages.length}\\)$`));
+  assert.ok(pages.every((page) => page.toJSON().fields.length <= MAX_FIELDS_PER_PAGE), "each page respects Discord's field limit");
+  const fields = pages.flatMap((page) => page.toJSON().fields);
+  assert.ok(fields.length > MAX_FIELDS_PER_PAGE, "the full change log is retained");
+  assert.ok(fields.some(({ name }) => /^2\.0\.0 - /.test(name)), "the oldest release field is retained");
+  const text = fields.map(({ name, value }) => `${name}\n${value}`).join("\n");
   assert.doesNotMatch(text, /1\.[01]\.0/);
   assert.match(text, /changelog/);
 });
@@ -252,7 +261,7 @@ test("every slash command, subcommand, and option has a short description", () =
   }
 });
 
-test("admin controls describe every action and keep the owner out of removal", () => {
+test("admin controls describe every action and keep the owner out of deauthorization", () => {
   const menu = createAdminPanelMenu().toJSON().components[0];
   const buttons = createAdminQuickActions().toJSON().components;
   assert.deepEqual(buttons.map(({ label }) => label), ["Authorize user", "Refresh"]);
@@ -263,7 +272,7 @@ test("admin controls describe every action and keep the owner out of removal", (
     menu.options.map(({ value }) => value),
     ["deauthorize-user", "customize", "status", "presence"],
   );
-  assert.equal(menu.options.find(({ value }) => value === "deauthorize-user").label, "Deauthorize User");
+  assert.equal(menu.options.find(({ value }) => value === "deauthorize-user").label, "Deauthorize user");
 
   // Removal is the only user picker; the owner can never be chosen.
   const entries = [
@@ -509,7 +518,7 @@ test("commands share a strict one-minute cooldown per user", () => {
 });
 
 test("/info reports bot statistics and integrations", () => {
-  const embed = createInfoEmbed({
+  const snapshot = {
     pingMs: 42,
     servers: 2,
     totalUsers: 120,
@@ -531,14 +540,21 @@ test("/info reports bot statistics and integrations", () => {
       remaining: DAILY_COMMAND_LIMIT - 7,
       resetAt: new Date("2026-11-14T00:00:00Z"),
     },
-  }).toJSON();
+  };
+  const embed = createInfoEmbed(snapshot).toJSON();
   assert.match(embed.fields.find(({ name }) => name === "Daily Commands").value, /^7\/10 used/);
   assert.equal(embed.fields.find(({ name }) => name === "Version").value, BOT_VERSION);
   assert.equal(embed.fields.find(({ name }) => name === "Ping").value, "42ms");
   assert.equal(embed.fields.find(({ name }) => name === "Uptime").value, "1h 0s");
   assert.equal(embed.fields.find(({ name }) => name === "Members").value, "120");
   assert.equal(embed.fields.find(({ name }) => name === "Roblox API").value, "Online");
+  assert.equal(embed.fields.find(({ name }) => name === "Roblox Open Cloud").value, "Configured");
   assert.equal(embed.fields.find(({ name }) => name === "XTracker").value, "Not Configured");
+  assert.equal(embed.fields.find(({ name }) => name === "Roblox Watcher").value, "Configured");
+  assert.equal(embed.fields.find(({ name }) => name === "Exploit Watcher").value, "Configured");
+  const offline = createInfoEmbed({ ...snapshot, robloxOnline: false, xtracker: true }).toJSON();
+  assert.equal(offline.fields.find(({ name }) => name === "Roblox API").value, "Offline");
+  assert.equal(offline.fields.find(({ name }) => name === "XTracker").value, "Configured");
 });
 
 test("watcher sections show the server evidence behind each flag", () => {
@@ -635,7 +651,7 @@ test("Exploit Watcher flags an account whose linked Discord accounts are flagged
   );
   assert.equal(
     formatExploitWatcher({ flagged: false, discordAccounts: [], injectedGames: [] }),
-    "\u{1F7E2} **Not flagged** — no injections or flagged linked accounts were found",
+    "\u{1F7E2} **Not Flagged** — no injections or flagged linked accounts were found",
   );
 });
 
@@ -701,7 +717,7 @@ test("admin modal and color menus provide selectable access and appearance setti
   );
 });
 
-test("removal and result embeds use registered color targets", () => {
+test("deauthorization and result embeds use registered color targets", () => {
   const entry = {
     userId: "1154853004676178092",
     username: "helper",

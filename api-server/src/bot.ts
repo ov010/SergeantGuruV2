@@ -89,7 +89,7 @@ const altAiModel = process.env["OLLAMA_MODEL"]?.trim() || "qwen2.5:1.5b";
 const ALT_AI_RETRY_MS = 5 * 60_000;
 let altAiRetryAt = 0;
 
-// Optional bridge to CyberGuard Helper: granting or removing bot access also
+// Optional bridge to CyberGuard Helper: granting or deauthorizing bot access also
 // updates the site, so one /admin action opens both the bot and the helper.
 const cyberGuardBaseUrl = (process.env["CYBERGUARD_BASE_URL"]?.trim() ?? "").replace(/\/+$/, "");
 const cyberGuardToken = process.env["CYBERGUARD_INTEGRATION_TOKEN"]?.trim() ?? "";
@@ -274,6 +274,7 @@ export function runWithInteractionId<T>(interactionId: string, callback: () => T
 // field) are never split, so a page may hold more than the target to keep
 // related information together.
 export const PAGE_LINE_LIMIT = 15;
+export const MAX_FIELDS_PER_PAGE = 25;
 const PAGINATION_TTL_MS = 15 * 60 * 1000;
 type PaginationRow = ActionRowBuilder<MessageActionRowComponentBuilder>;
 
@@ -362,20 +363,25 @@ export function paginateEmbed(embed: EmbedBuilder): EmbedBuilder[] {
   }
 
   const totalLines = blocks.reduce((sum, block) => sum + Math.max(1, block.lines.length), 0);
-  if (totalLines <= PAGE_LINE_LIMIT) return [embed];
+  const totalFields = blocks.filter((block) => block.kind === "field").length;
+  if (totalLines <= PAGE_LINE_LIMIT && totalFields <= MAX_FIELDS_PER_PAGE) return [embed];
 
   const pageBlocks: Block[][] = [];
   let current: Block[] = [];
   let currentLines = 0;
+  let currentFields = 0;
   for (const block of blocks) {
     const blockLines = Math.max(1, block.lines.length);
-    if (current.length && currentLines + blockLines > PAGE_LINE_LIMIT) {
+    const blockFields = block.kind === "field" ? 1 : 0;
+    if (current.length && (currentLines + blockLines > PAGE_LINE_LIMIT || currentFields + blockFields > MAX_FIELDS_PER_PAGE)) {
       pageBlocks.push(current);
       current = [];
       currentLines = 0;
+      currentFields = 0;
     }
     current.push(block);
     currentLines += blockLines;
+    currentFields += blockFields;
   }
   if (current.length) pageBlocks.push(current);
   // Do not give one trailing field a page of its own when the page before it
@@ -384,7 +390,8 @@ export function paginateEmbed(embed: EmbedBuilder): EmbedBuilder[] {
   const previousPage = pageBlocks.at(-2);
   if (lastPage?.length === 1 && lastPage[0]?.kind === "field" && previousPage) {
     const previousLines = previousPage.reduce((sum, block) => sum + Math.max(1, block.lines.length), 0);
-    if (previousLines <= PAGE_LINE_LIMIT) {
+    const previousFields = previousPage.filter((block) => block.kind === "field").length;
+    if (previousLines <= PAGE_LINE_LIMIT && previousFields < MAX_FIELDS_PER_PAGE) {
       previousPage.push(...lastPage);
       pageBlocks.pop();
     }
@@ -646,7 +653,7 @@ export function createAuthorizedUsersEmbeds(
     if (hidden > 0 && pageIndex === shown.length - 1) {
       embed.addFields({
         name: `${hidden} More Not Shown`,
-        value: "Discord shows 180 people per message. The removal menu lists the first 25.",
+        value: "Discord shows 180 people per message. The deauthorize menu lists the first 25.",
         inline: false,
       });
     }
@@ -673,7 +680,7 @@ export function createAdminPanelMenu(): ActionRowBuilder<StringSelectMenuBuilder
     .setCustomId("admin-panel")
     .setPlaceholder("More admin actions")
     .addOptions(
-      { label: "Deauthorize User", value: "deauthorize-user", description: "Deauthorize a user who is past the removal menu's first 25." },
+      { label: "Deauthorize user", value: "deauthorize-user", description: "Deauthorize a user who is past the deauthorize menu's first 25." },
       { label: "Change colors", value: "customize", description: "Change embed and chart colors." },
       { label: "Change bot status", value: "status", description: "Set Online, Idle, Do Not Disturb, or Invisible." },
       { label: "Change rotating presence", value: "presence", description: "Edit the bot's rotating status messages." },
@@ -681,11 +688,11 @@ export function createAdminPanelMenu(): ActionRowBuilder<StringSelectMenuBuilder
   return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu);
 }
 
-/** A user picker for removal, so the owner never has to type an ID by hand. */
+/** A user picker for deauthorization, so the owner never has to type an ID by hand. */
 export function createRemoveUserMenu(entries: AuthorizedUserEntry[]): ActionRowBuilder<StringSelectMenuBuilder> | null {
   const removable = entries.filter((entry) => entry.userId !== OWNER_ID).slice(0, 25);
   // Discord rejects a select with no options, even a disabled one, so the row
-  // is left out until there is somebody to remove.
+  // is left out until there is somebody to deauthorize.
   if (!removable.length) return null;
   const menu = new StringSelectMenuBuilder()
     .setCustomId("admin-remove-user")
@@ -731,7 +738,7 @@ export function createBackToPanelAction(): ActionRowBuilder<ButtonBuilder> {
   );
 }
 
-/** Confirmation buttons after picking a user to remove. */
+/** Confirmation buttons after picking a user to deauthorize. */
 export function createRemoveConfirmActions(userId: string): ActionRowBuilder<ButtonBuilder> {
   return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
@@ -1348,7 +1355,7 @@ async function fetchXtracker(userId: string, signal?: AbortSignal): Promise<stri
     }
     if (ownershipResponse.ok) {
       const owned = (await ownershipResponse.json() as JsonObject).owned_cheat;
-      if (Array.isArray(owned) && owned.length) blocks.push(`**Owned cheats**\n${owned.map((item) => `• ${item}`).join("\n")}`);
+      if (Array.isArray(owned) && owned.length) blocks.push(`**Owned Cheats**\n${owned.map((item) => `• ${item}`).join("\n")}`);
     }
     if (registryResponse.ok) {
       const record = await registryResponse.json() as JsonObject;
@@ -1602,7 +1609,7 @@ export function formatExploitWatcher(payload: JsonObject): string {
   const gameCount = Number(payload.totalGamesInjected ?? games.length);
   const flagged = payload.flagged === true || flaggedAccounts > 0 || injections > 0;
   const heading = !flagged
-    ? "🟢 **Not flagged** — no injections or flagged linked accounts were found"
+    ? "🟢 **Not Flagged** — no injections or flagged linked accounts were found"
     : injections > 0
       ? `🔴 **Flagged** — ${injections.toLocaleString("en-US")} injection${injections === 1 ? "" : "s"} in ${gameCount.toLocaleString("en-US")} game${gameCount === 1 ? "" : "s"}`
       : flaggedAccounts > 0
@@ -1619,7 +1626,7 @@ export function formatExploitWatcher(payload: JsonObject): string {
         : last ? ` (last ${discordTimestamp(last, "d")})` : "";
       return `• ${String(game.name ?? "Unknown")} — ${count.toLocaleString("en-US")}${when}`;
     });
-    blocks.push(`**Games injected:**\n${lines.join("\n")}`);
+    blocks.push(`**Games Injected:**\n${lines.join("\n")}`);
   }
   return blocks.join("\n");
 }
@@ -2339,7 +2346,7 @@ async function syncCyberGuardAccess(
       state: "failed",
       message: action === "authorize"
         ? "The site could not be reached, so no access was changed. Try again in a moment."
-        : "The site could not be reached. Bot access was removed; remove the site access when it is back.",
+        : "The site could not be reached. Bot access was deauthorized; revoke the site access when it is back.",
     };
   }
   const body = (await response.json().catch(() => null)) as {
@@ -2361,7 +2368,7 @@ async function syncCyberGuardAccess(
     };
   }
   return body?.username
-    ? { state: "revoked", message: `Access removed from **${body.username}**.` }
+    ? { state: "revoked", message: `Deauthorized **${body.username}** on CyberGuard Helper.` }
     : { state: "unlinked", message: "No CyberGuard Helper account is linked to that Discord ID." };
 }
 
@@ -2397,7 +2404,7 @@ export function createRemoveConfirmEmbed(entry: AuthorizedUserEntry): EmbedBuild
     "Warning",
   ).addFields(
     { name: "Discord ID", value: `\`${entry.userId}\``, inline: true },
-    { name: "SergeantGuruV2", value: "Access will be removed.", inline: true },
+    { name: "SergeantGuruV2", value: "Access will be deauthorized.", inline: true },
     {
       name: "CyberGuard Helper",
       value: cyberGuardConfigured
@@ -2975,66 +2982,34 @@ export function parseChangelog(markdown: string): ChangelogEntry[] {
   return entries;
 }
 
-export function createChangelogEmbed(markdown: string): EmbedBuilder {
+export function createChangelogEmbeds(markdown: string): EmbedBuilder[] {
   const entries = parseChangelog(markdown);
   if (!entries.length) {
-    return makeEmbed("Change Log Unavailable", "No releases are recorded in the change log yet.", "Warning");
+    return [makeEmbed("Change Log Unavailable", "No releases are recorded in the change log yet.", "Warning")];
   }
-  // One field per release lets pagination split releases across pages instead
-  // of truncating the whole change log to a single description.
-  const embed = makeEmbed("Change Log", "Every release, newest first.", "Info");
-  embed.addFields(changelogFields(entries));
-  return embed;
-}
-
-const CHANGELOG_FIELD_LIMIT = 25;
-
-function changelogFields(entries: ChangelogEntry[]): Array<{ name: string; value: string; inline: boolean }> {
+  // Build pages directly: Discord's embed builder refuses more than 25 fields,
+  // so the full release list cannot be assembled into one embed first.
   const fields = entries.flatMap(changelogEntryFields);
-  if (fields.length <= CHANGELOG_FIELD_LIMIT) return fields;
-  // An embed holds 25 fields. Once the change log outgrows that, keep the
-  // newest releases as their own fields and pack the oldest releases together,
-  // headings included, so no release is lost.
-  for (let keep = entries.length - 1; keep >= 0; keep -= 1) {
-    const head = entries.slice(0, keep).flatMap(changelogEntryFields);
-    const slots = CHANGELOG_FIELD_LIMIT - head.length;
-    if (slots < 1) continue;
-    const tail = packChangelogReleases(entries.slice(keep), slots);
-    if (tail) return [...head, ...tail];
-  }
-  return fields.slice(0, CHANGELOG_FIELD_LIMIT);
-}
-
-function packChangelogReleases(
-  entries: ChangelogEntry[],
-  slots: number,
-): Array<{ name: string; value: string; inline: boolean }> | undefined {
-  const packed: Array<{ name: string; value: string; inline: boolean }> = [];
-  let current: { name: string; lines: string[]; length: number } | undefined;
-  const flush = (): void => {
-    if (!current) return;
-    packed.push({ name: current.name.slice(0, 256), value: current.lines.join("\n"), inline: false });
-    current = undefined;
-  };
-  for (const entry of entries) {
-    const lines = [
-      `**${entry.version} - ${entry.date}**`,
-      ...(entry.descriptions.length ? entry.descriptions.map((description) => `- ${description}`) : ["- No changes recorded."]),
-    ];
-    // Pack line by line so a release fills the rest of the current field before
-    // starting a new one; whole-entry packing wasted that space and dropped
-    // older releases once the change log outgrew Discord's 25-field limit.
-    for (const line of lines) {
-      for (const value of chunkText(line, 1024)) {
-        if (current && current.length + value.length + 1 > 1024) flush();
-        current ??= { name: `${entry.version} - ${entry.date} (older releases)`, lines: [], length: 0 };
-        current.lines.push(value);
-        current.length += value.length + 1;
-      }
+  const pageFields: Array<typeof fields> = [];
+  let current: typeof fields = [];
+  let currentLines = 1; // The description repeats on every page.
+  for (const field of fields) {
+    const fieldLines = Math.max(1, field.value.split(/\r?\n/).length);
+    if (current.length && (current.length >= MAX_FIELDS_PER_PAGE || currentLines + fieldLines > PAGE_LINE_LIMIT)) {
+      pageFields.push(current);
+      current = [];
+      currentLines = 1;
     }
+    current.push(field);
+    currentLines += fieldLines;
   }
-  flush();
-  return packed.length <= slots ? packed : undefined;
+  if (current.length) pageFields.push(current);
+  return pageFields.map((fieldsForPage, index) => {
+    const embed = makeEmbed("Change Log", "Every release, newest first.", "Info");
+    if (pageFields.length > 1) embed.setTitle(pagedTitle("Change Log", index + 1, pageFields.length));
+    embed.setFields(fieldsForPage);
+    return embed;
+  });
 }
 
 function chunkText(text: string, limit: number): string[] {
@@ -3060,12 +3035,12 @@ function changelogEntryFields(entry: ChangelogEntry): Array<{ name: string; valu
   }));
 }
 
-export async function loadChangelogEmbed(): Promise<EmbedBuilder> {
+export async function loadChangelogEmbeds(): Promise<EmbedBuilder[]> {
   try {
-    return createChangelogEmbed(await readFile(CHANGELOG_PATH, "utf8"));
+    return createChangelogEmbeds(await readFile(CHANGELOG_PATH, "utf8"));
   } catch (error) {
     log("Unable to read the change log", error);
-    return makeEmbed("Change Log Unavailable", "The change log could not be loaded. Please contact the bot owner.", "Warning");
+    return [makeEmbed("Change Log Unavailable", "The change log could not be loaded. Please contact the bot owner.", "Warning")];
   }
 }
 
@@ -3170,7 +3145,7 @@ async function handleCommand(interaction: ChatInputCommandInteraction): Promise<
   if (name === "api") return sendApiStatus(interaction);
   if (name === "changelog") {
     if (!isCommandAuthorized(interaction)) return replyDenied(interaction);
-    const pagination = buildPagination(await loadChangelogEmbed());
+    const pagination = buildPaginationFromPages(await loadChangelogEmbeds());
     await interaction.reply({ embeds: pagination.embeds, components: pagination.components });
     return;
   }
@@ -3469,7 +3444,7 @@ export interface PingSnapshot {
 export function createPingEmbed(info: PingSnapshot): EmbedBuilder {
   return makeEmbed(
     "Ping",
-    [`**Discord gateway** ${info.gatewayMs}ms`, `**Round trip** ${info.roundtripMs}ms`].join("\n"),
+    [`**Discord Gateway** ${info.gatewayMs}ms`, `**Round Trip** ${info.roundtripMs}ms`].join("\n"),
     "Info",
   ).addFields(
     { name: "Uptime", value: formatUptime(info.uptimeSeconds), inline: true },
@@ -3540,11 +3515,11 @@ export function createInfoEmbed(info: InfoSnapshot): EmbedBuilder {
     { name: "Node.js", value: process.version, inline: true },
     { name: "discord.js", value: "v14", inline: true },
     { name: "Memory", value: `${info.memoryMb.toFixed(1)} MB`, inline: true },
-    { name: "Roblox API", value: info.robloxOnline ? "Online" : "Not Configured", inline: true },
-    { name: "Roblox Open Cloud", value: info.robloxCloud ? "Online" : "Not Configured", inline: true },
-    { name: "XTracker", value: info.xtracker ? "Online" : "Not Configured", inline: true },
-    { name: "Roblox Watcher", value: info.robloxWatcher ? "Online" : "Not Configured", inline: true },
-    { name: "Exploit Watcher", value: info.exploitWatcher ? "Online" : "Not Configured", inline: true },
+    { name: "Roblox API", value: info.robloxOnline ? "Online" : "Offline", inline: true },
+    { name: "Roblox Open Cloud", value: info.robloxCloud ? "Configured" : "Not Configured", inline: true },
+    { name: "XTracker", value: info.xtracker ? "Configured" : "Not Configured", inline: true },
+    { name: "Roblox Watcher", value: info.robloxWatcher ? "Configured" : "Not Configured", inline: true },
+    { name: "Exploit Watcher", value: info.exploitWatcher ? "Configured" : "Not Configured", inline: true },
   );
 }
 
@@ -3609,10 +3584,10 @@ client.on("interactionCreate", async (interaction) => {
       }
       await interaction.deferReply();
       const userId = interaction.values[0];
-      if (!userId || !isDiscordUserId(userId)) throw new BotError("Choose a user to remove.");
+      if (!userId || !isDiscordUserId(userId)) throw new BotError("Choose a user to deauthorize.");
       const entry = (await loadAuthorizedUserEntries()).find((item) => item.userId === userId);
       if (!entry) throw new BotError("That user is no longer authorized.");
-      recordAdminChange(interaction, `No settings changed; asked to confirm removing ${userId}.`);
+      recordAdminChange(interaction, `No settings changed; asked to confirm deauthorizing ${userId}.`);
       await interaction.editReply({
         embeds: [createRemoveConfirmEmbed(entry)],
         components: [createRemoveConfirmActions(userId)],
@@ -3633,14 +3608,14 @@ client.on("interactionCreate", async (interaction) => {
       recordAdminChange(
         interaction,
         changed
-          ? `Removed user ${userId}; CyberGuard Helper ${site.state}.`
+          ? `Deauthorized user ${userId}; CyberGuard Helper ${site.state}.`
           : `No change; user ${userId} was not authorized (CyberGuard Helper ${site.state}).`,
       );
       await interaction.editReply({
         embeds: [createAccessResultEmbed(
           "deauthorize",
           `<@${userId}>`,
-          changed ? "Access removed." : "They were not authorized, so nothing changed.",
+          changed ? "User deauthorized." : "They were not authorized, so nothing changed.",
           site,
         )],
         components: [createBackToPanelAction()],
@@ -3651,9 +3626,9 @@ client.on("interactionCreate", async (interaction) => {
         await interaction.reply({ embeds: [deniedEmbed()] });
         return;
       }
-      recordAdminChange(interaction, "No settings changed; access removal cancelled.");
+      recordAdminChange(interaction, "No settings changed; deauthorization cancelled.");
       await interaction.update({
-        embeds: [makeEmbed("Access Unchanged", "Nothing was removed.", "Info")],
+        embeds: [makeEmbed("Access Unchanged", "Nothing was deauthorized.", "Info")],
         components: [createBackToPanelAction()],
       });
     } else if (interaction.isStringSelectMenu() && interaction.customId === "admin-panel") {
@@ -3839,7 +3814,7 @@ client.on("interactionCreate", async (interaction) => {
         await interaction.deferReply();
         const entry = (await loadAuthorizedUserEntries()).find((item) => item.userId === id);
         if (!entry) throw new BotError("That user is not authorized.");
-        recordAdminChange(interaction, `No settings changed; asked to confirm removing ${id}.`);
+        recordAdminChange(interaction, `No settings changed; asked to confirm deauthorizing ${id}.`);
         await interaction.editReply({
           embeds: [createRemoveConfirmEmbed(entry)],
           components: [createRemoveConfirmActions(id)],
