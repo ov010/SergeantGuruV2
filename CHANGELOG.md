@@ -9,6 +9,7 @@
 - Fixed `/changelog` so every release is retained and split across pages instead of stopping at Discord's 25-field limit.
 - Search results now use the same `Command — Subject` title style and page numbering as the other results.
 - Kept older interaction logs searchable by their original **User ID** field.
+- Finished the copy sweep through the admin modals and README, including Title Case input labels and accurate `/admin` and `/api` descriptions.
 
 ## 2.0.68 - 2026-12-03
 - Removed **Authorize role** and **Deauthorize role** from `/admin`; the panel no longer lists or manages role grants. Existing role grants are left in place.

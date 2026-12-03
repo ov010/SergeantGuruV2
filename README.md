@@ -34,8 +34,8 @@ Requires Node.js 22.13+ and pnpm.
 
 The bot provides `/background check`, `/badge count`, `/api`, `/groups`,
 `/profile`, `/info`, `/changelog`, `/search`, `/ping`, and the owner-only
-`/admin`. `/background check`
-requires both a Discord user ID and a Roblox username:
+`/admin`. `/background check` requires both a Discord user ID and a Roblox
+username:
 `/background check username:<Roblox username> discord:<id>`. The Discord ID is
 used only for this report and is never saved by the bot. The report starts
 with the Roblox Account section with its user ID, creation date, account,
@@ -77,11 +77,11 @@ are registered globally with guild, bot-DM, and private-channel contexts and
 support guild install and user install, so they can also be used in Discord
 DMs. DM use requires **Guild Install** and **User Install** to be enabled under
 the application's **Installation** settings in the Discord Developer Portal.
-`/api` runs live reachability checks for Discord, Roblox, XTracker, and Roblox
-Watcher. Each authorized user can run 10 access-controlled commands per UTC
-day; the owner is exempt and `/info` shows what is left. `/admin` opens a public
-panel whose controls are owner-only. It lists authorized users directly in its
-embeds, 20 per page with Previous/Next — username, Discord ID, who granted
+`/api` runs live reachability checks for Discord, Roblox, Roblox Open Cloud,
+XTracker, Roblox Watcher, and Exploit Watcher. Each authorized user can run 10
+access-controlled commands per UTC day; the owner is exempt and `/info` shows what is left. `/admin` opens an
+owner-only control panel whose responses are public. It lists authorized users
+directly in its embeds, 20 per page with Previous/Next — username, Discord ID, who granted
 access and when — instead of hiding them behind a dropdown. Buttons grant user
 access and refresh the panel; the menu holds deauthorization, the bot status,
 the rotating presence and the embed colors. Deauthorizing a user asks for

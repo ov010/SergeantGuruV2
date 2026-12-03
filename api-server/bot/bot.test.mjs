@@ -70,7 +70,6 @@ const {
   consumeCommandDailyUsage,
   resetCommandDailyUsage,
   PAGE_LINE_LIMIT,
-  MAX_FIELDS_PER_PAGE,
   buildPagination,
   interactionLogLocations,
   makeBadgeChart,
@@ -184,7 +183,7 @@ test("/changelog paginates releases instead of truncating them", () => {
     const json = page.toJSON();
     assert.match(json.title, /^Change Log \(Page \d+\/\d+\)$/, "every page carries its number");
     assert.match(json.footer.text, /^SergeantGuruV2 \| \d{2}:\d{2}Z \| ID: /, "every page keeps the universal footer");
-    assert.ok(json.fields.length <= MAX_FIELDS_PER_PAGE, "each page respects Discord's field limit");
+    assert.ok(json.fields.length <= PAGE_LINE_LIMIT, "each page stays well under Discord's field limit");
   }
   const shown = pages.flatMap((page) => page.toJSON().fields.map(({ name, value }) => `${name}\n${value}`)).join("\n");
   for (let index = 0; index < 40; index += 1) {
@@ -197,9 +196,9 @@ test("changelog loads the repository release notes from the bundled runtime path
   const pages = await loadChangelogEmbeds();
   assert.ok(pages.length > 1, "the full change log spans multiple pages");
   assert.match(pages[0].toJSON().title, new RegExp(`^Change Log \\(Page 1/${pages.length}\\)$`));
-  assert.ok(pages.every((page) => page.toJSON().fields.length <= MAX_FIELDS_PER_PAGE), "each page respects Discord's field limit");
+  assert.ok(pages.every((page) => page.toJSON().fields.length <= PAGE_LINE_LIMIT), "each page stays well under Discord's field limit");
   const fields = pages.flatMap((page) => page.toJSON().fields);
-  assert.ok(fields.length > MAX_FIELDS_PER_PAGE, "the full change log is retained");
+  assert.ok(fields.length > 25, "the full change log is retained");
   assert.ok(fields.some(({ name }) => /^2\.0\.0 - /.test(name)), "the oldest release field is retained");
   const text = fields.map(({ name, value }) => `${name}\n${value}`).join("\n");
   assert.doesNotMatch(text, /1\.[01]\.0/);
@@ -679,10 +678,11 @@ test("admin modal and color menus provide selectable access and appearance setti
   assert.equal(accessModal.components.length, 2, "the user form also takes the optional Roblox username");
   assert.equal(accessModal.components[1].components[0].custom_id, "roblox_username");
   assert.equal(accessModal.components[1].components[0].required, false);
-  assert.match(accessModal.components[1].components[0].label, /Roblox username/);
+  assert.equal(accessModal.components[1].components[0].label, "Roblox Username (Optional)");
+  assert.equal(presenceModal.components[0].components[0].label, "Activity Text (One per Line, up to 20)");
   const connectedModal = createAdminModal("authorize-user", true).toJSON();
   assert.equal(connectedModal.components[1].components[0].required, true, "the username is the link between both products");
-  assert.match(connectedModal.components[1].components[0].label, /required/);
+  assert.equal(connectedModal.components[1].components[0].label, "Roblox Username (Required)");
   assert.equal(deauthorizeModal.title, "Deauthorize User");
   assert.throws(() => createAdminModal("authorize-role"), /valid admin action/);
   assert.ok(accessModal.components.every((row) => row.components[0].label.length <= 45));

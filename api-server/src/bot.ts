@@ -274,7 +274,6 @@ export function runWithInteractionId<T>(interactionId: string, callback: () => T
 // field) are never split, so a page may hold more than the target to keep
 // related information together.
 export const PAGE_LINE_LIMIT = 15;
-export const MAX_FIELDS_PER_PAGE = 25;
 const PAGINATION_TTL_MS = 15 * 60 * 1000;
 type PaginationRow = ActionRowBuilder<MessageActionRowComponentBuilder>;
 
@@ -341,12 +340,47 @@ function pagedTitle(title: string | undefined, page: number, total: number): str
   return `${base ? `${base} ` : ""}(Page ${page}/${total})`.slice(0, 256);
 }
 
+type PageBlock =
+  | { kind: "description"; lines: string[] }
+  | { kind: "field"; name: string; lines: string[]; inline: boolean };
+
+// Every field contributes at least one line, so the 15-line target also keeps
+// each page well under Discord's 25-field limit.
+function paginateBlocks(blocks: PageBlock[]): PageBlock[][] {
+  const totalLines = blocks.reduce((sum, block) => sum + Math.max(1, block.lines.length), 0);
+  if (totalLines <= PAGE_LINE_LIMIT) return [blocks];
+
+  const pageBlocks: PageBlock[][] = [];
+  let current: PageBlock[] = [];
+  let currentLines = 0;
+  for (const block of blocks) {
+    const blockLines = Math.max(1, block.lines.length);
+    if (current.length && currentLines + blockLines > PAGE_LINE_LIMIT) {
+      pageBlocks.push(current);
+      current = [];
+      currentLines = 0;
+    }
+    current.push(block);
+    currentLines += blockLines;
+  }
+  if (current.length) pageBlocks.push(current);
+  // Do not give one trailing field a page of its own when the page before it
+  // still fits the target; joined, the last statuses stay with the others.
+  const lastPage = pageBlocks.at(-1);
+  const previousPage = pageBlocks.at(-2);
+  if (lastPage?.length === 1 && lastPage[0]?.kind === "field" && previousPage) {
+    const previousLines = previousPage.reduce((sum, block) => sum + Math.max(1, block.lines.length), 0);
+    if (previousLines <= PAGE_LINE_LIMIT) {
+      previousPage.push(...lastPage);
+      pageBlocks.pop();
+    }
+  }
+  return pageBlocks.length <= 1 ? [blocks] : pageBlocks;
+}
+
 export function paginateEmbed(embed: EmbedBuilder): EmbedBuilder[] {
   const data = embed.toJSON();
-  type Block =
-    | { kind: "description"; lines: string[] }
-    | { kind: "field"; name: string; lines: string[]; inline: boolean };
-  const blocks: Block[] = [];
+  const blocks: PageBlock[] = [];
 
   if (data.description) {
     const lines = data.description.split(/\r?\n/);
@@ -362,45 +396,12 @@ export function paginateEmbed(embed: EmbedBuilder): EmbedBuilder[] {
     });
   }
 
-  const totalLines = blocks.reduce((sum, block) => sum + Math.max(1, block.lines.length), 0);
-  const totalFields = blocks.filter((block) => block.kind === "field").length;
-  if (totalLines <= PAGE_LINE_LIMIT && totalFields <= MAX_FIELDS_PER_PAGE) return [embed];
-
-  const pageBlocks: Block[][] = [];
-  let current: Block[] = [];
-  let currentLines = 0;
-  let currentFields = 0;
-  for (const block of blocks) {
-    const blockLines = Math.max(1, block.lines.length);
-    const blockFields = block.kind === "field" ? 1 : 0;
-    if (current.length && (currentLines + blockLines > PAGE_LINE_LIMIT || currentFields + blockFields > MAX_FIELDS_PER_PAGE)) {
-      pageBlocks.push(current);
-      current = [];
-      currentLines = 0;
-      currentFields = 0;
-    }
-    current.push(block);
-    currentLines += blockLines;
-    currentFields += blockFields;
-  }
-  if (current.length) pageBlocks.push(current);
-  // Do not give one trailing field a page of its own when the page before it
-  // still fits the target; joined, the last statuses stay with the others.
-  const lastPage = pageBlocks.at(-1);
-  const previousPage = pageBlocks.at(-2);
-  if (lastPage?.length === 1 && lastPage[0]?.kind === "field" && previousPage) {
-    const previousLines = previousPage.reduce((sum, block) => sum + Math.max(1, block.lines.length), 0);
-    const previousFields = previousPage.filter((block) => block.kind === "field").length;
-    if (previousLines <= PAGE_LINE_LIMIT && previousFields < MAX_FIELDS_PER_PAGE) {
-      previousPage.push(...lastPage);
-      pageBlocks.pop();
-    }
-  }
+  const pageBlocks = paginateBlocks(blocks);
   if (pageBlocks.length <= 1) return [embed];
 
   return pageBlocks.map((group, index) => {
-    const description = group.find((block): block is Extract<Block, { kind: "description" }> => block.kind === "description");
-    const fields = group.filter((block): block is Extract<Block, { kind: "field" }> => block.kind === "field");
+    const description = group.find((block): block is Extract<PageBlock, { kind: "description" }> => block.kind === "description");
+    const fields = group.filter((block): block is Extract<PageBlock, { kind: "field" }> => block.kind === "field");
     const page = EmbedBuilder.from(data)
       .setTitle(pagedTitle(data.title, index + 1, pageBlocks.length))
       .setDescription(description ? description.lines.join("\n").slice(0, 4096) : null)
@@ -462,7 +463,7 @@ export function buildPaginationFromPages(
   };
 }
 
-function makeEmbed(title: string, description: string, _colorRole: string): EmbedBuilder {
+function makeEmbed(title: string, description: string): EmbedBuilder {
   let titleRole = EMBED_TITLE_ROLES[title];
   if (!titleRole && Object.hasOwn(EMBED_ROLES, title)) titleRole = title;
   if (!titleRole) throw new Error(`No selectable color target is configured for embed: ${title}`);
@@ -473,12 +474,11 @@ export function createPaginationExpiredEmbed(): EmbedBuilder {
   return makeEmbed(
     "Pagination Expired",
     "This paginated result has expired. Run the command again.",
-    "Warning",
   );
 }
 
 function deniedEmbed(hint?: string): EmbedBuilder {
-  const embed = makeEmbed("Access Denied", "You do not have permission to use this command.", "Error");
+  const embed = makeEmbed("Access Denied", "You do not have permission to use this command.");
   if (hint) embed.addFields({ name: "Need Access", value: hint });
   return embed;
 }
@@ -575,7 +575,6 @@ export function createAdminPanelEmbed(snapshot: AdminPanelSnapshot): EmbedBuilde
       "Owner-only controls for **SergeantGuruV2** and **CyberGuard Helper**.",
       "Use the buttons to grant access and the menu for the remaining settings. Every change is logged.",
     ].join("\n"),
-    "Info",
   ).addFields(
     {
       name: `Authorized Users (${snapshot.authorizedUsers})`,
@@ -633,7 +632,6 @@ export function createAuthorizedUsersEmbeds(
           ? "A linked Roblox username also opens CyberGuard Helper."
           : "Link CyberGuard Helper from the panel above to grant site access with the bot.",
       ].join("\n"),
-      "Info",
     );
     if (shown.length > 1) embed.setTitle(pagedTitle("Authorized Users", pageIndex + 1, shown.length));
     for (const entry of page) {
@@ -701,7 +699,7 @@ export function createRemoveUserMenu(entries: AuthorizedUserEntry[]): ActionRowB
       : "Deauthorize a user")
     .addOptions(removable.map((entry) => ({
       label: (entry.username ?? `User ${entry.userId}`).slice(0, 100),
-      description: `${entry.userId} • added ${entry.authorizedAt.slice(0, 10)}`.slice(0, 100),
+      description: `${entry.userId} • Added ${entry.authorizedAt.slice(0, 10)}`.slice(0, 100),
       value: entry.userId,
     })));
   return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu);
@@ -867,7 +865,7 @@ export function createAdminModal(action: string, siteConnected = cyberGuardConfi
         new ActionRowBuilder<TextInputBuilder>().addComponents(
           new TextInputBuilder()
             .setCustomId("activities")
-            .setLabel("Activity text (one per line, up to 20)")
+            .setLabel("Activity Text (One per Line, up to 20)")
             .setPlaceholder(DEFAULT_PRESENCE)
             .setValue(getSetting("presence_rotation", DEFAULT_PRESENCE))
             .setStyle(TextInputStyle.Paragraph)
@@ -902,7 +900,7 @@ export function createAdminModal(action: string, siteConnected = cyberGuardConfi
       new ActionRowBuilder<TextInputBuilder>().addComponents(
         new TextInputBuilder()
           .setCustomId("roblox_username")
-          .setLabel(siteRequired ? "Roblox username (required)" : "Roblox username (optional)")
+          .setLabel(siteRequired ? "Roblox Username (Required)" : "Roblox Username (Optional)")
           .setPlaceholder(siteRequired
             ? "Required: also opens CyberGuard Helper"
             : "Optional: also opens CyberGuard Helper")
@@ -2401,7 +2399,6 @@ export function createRemoveConfirmEmbed(entry: AuthorizedUserEntry): EmbedBuild
   return makeEmbed(
     "Deauthorize User",
     `Deauthorize **${entry.displayName ?? entry.username ?? entry.userId}** (<@${entry.userId}>) from SergeantGuruV2?`,
-    "Warning",
   ).addFields(
     { name: "Discord ID", value: `\`${entry.userId}\``, inline: true },
     { name: "SergeantGuruV2", value: "Access will be deauthorized.", inline: true },
@@ -2424,7 +2421,6 @@ export function createAccessResultEmbed(
   return makeEmbed(
     "Authorization Updated",
     `${target} ${action === "authorize" ? "now has access to SergeantGuruV2." : "no longer has access to SergeantGuruV2."}`,
-    "Success",
   ).addFields(
     { name: "SergeantGuruV2", value: botLine, inline: false },
     { name: "CyberGuard Helper", value: site.message, inline: false },
@@ -2595,7 +2591,6 @@ function createDailyLimitEmbed(usage: DailyCommandUsage): EmbedBuilder {
   return makeEmbed(
     "Daily Limit Reached",
     `You have used all **${usage.limit}** commands for today. Your limit resets ${discordTimestamp(usage.resetAt, "R")}.`,
-    "Warning",
   ).addFields(
     { name: "Used Today", value: `${usage.used}/${usage.limit}`, inline: true },
     { name: "Resets", value: discordTimestamp(usage.resetAt, "D"), inline: true },
@@ -2606,7 +2601,6 @@ function createCommandDailyLimitEmbed(usage: CommandDailyUsage): EmbedBuilder {
   return makeEmbed(
     "Daily Limit Reached",
     `You have used all **${usage.limit}** ${usage.label} commands for today. Your limit resets ${discordTimestamp(usage.resetAt, "R")}.`,
-    "Warning",
   ).addFields(
     { name: "Used Today", value: `${usage.used}/${usage.limit}`, inline: true },
     { name: "Resets", value: discordTimestamp(usage.resetAt, "D"), inline: true },
@@ -2618,7 +2612,6 @@ export function createCooldownEmbed(remainingMs: number): EmbedBuilder {
   return makeEmbed(
     "Rate Limit Exceeded",
     `You can run another command ${discordTimestamp(readyAt, "R")}. Each user can run one command per minute.`,
-    "Warning",
   );
 }
 
@@ -2796,18 +2789,18 @@ async function sendBackgroundCheck(interaction: ChatInputCommandInteraction, req
   const usernameInput = request.username?.trim() ?? "";
   const discordId = parseDiscordId(request.discord?.trim() ?? "");
   if (!discordId) {
-    await interaction.reply({ embeds: [makeEmbed("Invalid Background Query", "Provide a numeric Discord user ID (15-22 digits) in the `discord` option.", "Warning")] });
+    await interaction.reply({ embeds: [makeEmbed("Invalid Background Query", "Provide a numeric Discord user ID (15-22 digits) in the `discord` option.")] });
     return;
   }
   if (!usernameInput) {
-    await interaction.reply({ embeds: [makeEmbed("Invalid Background Query", "Provide the Roblox username to check.", "Warning")] });
+    await interaction.reply({ embeds: [makeEmbed("Invalid Background Query", "Provide the Roblox username to check.")] });
     return;
   }
   let normalized: string;
   try {
     normalized = validateRobloxUsername(usernameInput);
   } catch (error) {
-    await interaction.reply({ embeds: [makeEmbed("Invalid Roblox Username", errorText(error, "Enter a valid Roblox username."), "Warning")] });
+    await interaction.reply({ embeds: [makeEmbed("Invalid Roblox Username", errorText(error, "Enter a valid Roblox username."))] });
     return;
   }
   await interaction.deferReply();
@@ -2832,7 +2825,7 @@ async function sendBackgroundCheck(interaction: ChatInputCommandInteraction, req
     if (outcome.kind === "timeout" || Date.now() >= deadline) {
       controller.abort();
       await interaction.editReply({
-        embeds: [makeEmbed("Background Check Timed Out", "The background check took too long and was cancelled. Please try again.", "Warning")],
+        embeds: [makeEmbed("Background Check Timed Out", "The background check took too long and was cancelled. Please try again.")],
         files: [],
       });
       return;
@@ -2847,13 +2840,13 @@ async function sendBackgroundCheck(interaction: ChatInputCommandInteraction, req
   } catch (error) {
     if (deadlineExpired) {
       await interaction.editReply({
-        embeds: [makeEmbed("Background Check Timed Out", "The background check took too long and was cancelled. Please try again.", "Warning")],
+        embeds: [makeEmbed("Background Check Timed Out", "The background check took too long and was cancelled. Please try again.")],
         files: [],
       });
       return;
     }
     log("Background check failed", error);
-    await interaction.editReply({ embeds: [makeEmbed("Could Not Look Up User", errorText(error, "Something went wrong while processing this Roblox user. Please try again."), "Warning")] });
+    await interaction.editReply({ embeds: [makeEmbed("Could Not Look Up User", errorText(error, "Something went wrong while processing this Roblox user. Please try again."))] });
   } finally {
     clearTimeout(timeout!);
   }
@@ -2865,7 +2858,7 @@ async function sendBadgeCount(interaction: ChatInputCommandInteraction, username
   try {
     normalized = validateRobloxUsername(username);
   } catch (error) {
-    await interaction.reply({ embeds: [makeEmbed("Invalid Roblox Username", errorText(error, "Enter a valid Roblox username."), "Warning")] });
+    await interaction.reply({ embeds: [makeEmbed("Invalid Roblox Username", errorText(error, "Enter a valid Roblox username."))] });
     return;
   }
   await interaction.deferReply();
@@ -2885,7 +2878,7 @@ async function sendBadgeCount(interaction: ChatInputCommandInteraction, username
       timedOut,
     ]);
     if (outcome.kind === "timeout") {
-      await interaction.editReply({ embeds: [makeEmbed("Badge Count Timed Out", "The badge count took too long and was cancelled. Please try again.", "Warning")], files: [] });
+      await interaction.editReply({ embeds: [makeEmbed("Badge Count Timed Out", "The badge count took too long and was cancelled. Please try again.")], files: [] });
       return;
     }
     await interaction.editReply({
@@ -2895,12 +2888,12 @@ async function sendBadgeCount(interaction: ChatInputCommandInteraction, username
     });
   } catch (error) {
     if (deadlineExpired) {
-      await interaction.editReply({ embeds: [makeEmbed("Badge Count Timed Out", "The badge count took too long and was cancelled. Please try again.", "Warning")], files: [] });
+      await interaction.editReply({ embeds: [makeEmbed("Badge Count Timed Out", "The badge count took too long and was cancelled. Please try again.")], files: [] });
       return;
     }
     log("Badge count failed", error);
     await interaction.editReply({
-      embeds: [makeEmbed("Could Not Load Badge Count", errorText(error, "Something went wrong while loading badge history. Please try again."), "Warning")],
+      embeds: [makeEmbed("Could Not Load Badge Count", errorText(error, "Something went wrong while loading badge history. Please try again."))],
       components: [],
     });
   } finally {
@@ -2914,7 +2907,7 @@ async function sendGroups(interaction: ChatInputCommandInteraction, username: st
   try {
     normalized = validateRobloxUsername(username);
   } catch (error) {
-    await interaction.reply({ embeds: [makeEmbed("Invalid Roblox Username", errorText(error, "Enter a valid Roblox username."), "Warning")] });
+    await interaction.reply({ embeds: [makeEmbed("Invalid Roblox Username", errorText(error, "Enter a valid Roblox username."))] });
     return;
   }
   await interaction.deferReply();
@@ -2923,7 +2916,7 @@ async function sendGroups(interaction: ChatInputCommandInteraction, username: st
     await interaction.editReply({ embeds: [createGroupsEmbed(user.name, await fetchGroups(user.id))] });
   } catch (error) {
     log("Groups lookup failed", error);
-    await interaction.editReply({ embeds: [makeEmbed("Could Not Load Groups", errorText(error, "Something went wrong while loading this user's CBRN groups. Please try again."), "Warning")] });
+    await interaction.editReply({ embeds: [makeEmbed("Could Not Load Groups", errorText(error, "Something went wrong while loading this user's CBRN groups. Please try again."))] });
   }
 }
 
@@ -2933,7 +2926,7 @@ async function sendProfileLink(interaction: ChatInputCommandInteraction, usernam
   try {
     normalized = validateRobloxUsername(username);
   } catch (error) {
-    await interaction.reply({ embeds: [makeEmbed("Invalid Roblox Username", errorText(error, "Enter a valid Roblox username."), "Warning")] });
+    await interaction.reply({ embeds: [makeEmbed("Invalid Roblox Username", errorText(error, "Enter a valid Roblox username."))] });
     return;
   }
   await interaction.deferReply();
@@ -2942,7 +2935,7 @@ async function sendProfileLink(interaction: ChatInputCommandInteraction, usernam
     await interaction.editReply({ embeds: [createProfileLinkEmbed(user.name, user.id)] });
   } catch (error) {
     log("Profile link lookup failed", error);
-    await interaction.editReply({ embeds: [makeEmbed("Could Not Load Profile", errorText(error, "Something went wrong while looking up this Roblox profile. Please try again."), "Warning")] });
+    await interaction.editReply({ embeds: [makeEmbed("Could Not Load Profile", errorText(error, "Something went wrong while looking up this Roblox profile. Please try again."))] });
   }
 }
 
@@ -2985,29 +2978,33 @@ export function parseChangelog(markdown: string): ChangelogEntry[] {
 export function createChangelogEmbeds(markdown: string): EmbedBuilder[] {
   const entries = parseChangelog(markdown);
   if (!entries.length) {
-    return [makeEmbed("Change Log Unavailable", "No releases are recorded in the change log yet.", "Warning")];
+    return [makeEmbed("Change Log Unavailable", "No releases are recorded in the change log yet.")];
   }
-  // Build pages directly: Discord's embed builder refuses more than 25 fields,
-  // so the full release list cannot be assembled into one embed first.
+  // Build blocks and let the shared paginator split them: Discord's embed
+  // builder refuses more than 25 fields, so the full release list cannot be
+  // assembled into one embed first.
   const fields = entries.flatMap(changelogEntryFields);
-  const pageFields: Array<typeof fields> = [];
-  let current: typeof fields = [];
-  let currentLines = 1; // The description repeats on every page.
-  for (const field of fields) {
-    const fieldLines = Math.max(1, field.value.split(/\r?\n/).length);
-    if (current.length && (current.length >= MAX_FIELDS_PER_PAGE || currentLines + fieldLines > PAGE_LINE_LIMIT)) {
-      pageFields.push(current);
-      current = [];
-      currentLines = 1;
-    }
-    current.push(field);
-    currentLines += fieldLines;
-  }
-  if (current.length) pageFields.push(current);
-  return pageFields.map((fieldsForPage, index) => {
-    const embed = makeEmbed("Change Log", "Every release, newest first.", "Info");
-    if (pageFields.length > 1) embed.setTitle(pagedTitle("Change Log", index + 1, pageFields.length));
-    embed.setFields(fieldsForPage);
+  const blocks: PageBlock[] = [
+    { kind: "description", lines: ["Every release, newest first."] },
+    ...fields.map((field) => ({
+      kind: "field" as const,
+      name: field.name,
+      lines: field.value.split(/\r?\n/),
+      inline: field.inline,
+    })),
+  ];
+  const pageBlocks = paginateBlocks(blocks);
+  return pageBlocks.map((group, index) => {
+    const description = group.find((block): block is Extract<PageBlock, { kind: "description" }> => block.kind === "description");
+    const pageFields = group.filter((block): block is Extract<PageBlock, { kind: "field" }> => block.kind === "field");
+    const embed = makeEmbed("Change Log", "Every release, newest first.");
+    if (!description) embed.setDescription(null);
+    if (pageBlocks.length > 1) embed.setTitle(pagedTitle("Change Log", index + 1, pageBlocks.length));
+    embed.setFields(pageFields.map((field) => ({
+      name: field.name.slice(0, 256),
+      value: field.lines.join("\n").slice(0, 1024) || "\u200b",
+      inline: field.inline,
+    })));
     return embed;
   });
 }
@@ -3040,7 +3037,7 @@ export async function loadChangelogEmbeds(): Promise<EmbedBuilder[]> {
     return createChangelogEmbeds(await readFile(CHANGELOG_PATH, "utf8"));
   } catch (error) {
     log("Unable to read the change log", error);
-    return [makeEmbed("Change Log Unavailable", "The change log could not be loaded. Please contact the bot owner.", "Warning")];
+    return [makeEmbed("Change Log Unavailable", "The change log could not be loaded. Please contact the bot owner.")];
   }
 }
 
@@ -3180,7 +3177,7 @@ async function handleCommand(interaction: ChatInputCommandInteraction): Promise<
     if (!isCommandAuthorized(interaction)) return replyDenied(interaction);
     const query = interaction.options.getString("query", true).trim();
     if (!query || query.length > 32 || (/^\d+$/.test(query) && !isDiscordUserId(query))) {
-      await interaction.reply({ embeds: [makeEmbed("Invalid Search Query", "Enter a Discord username, a 15-22-digit Discord user ID, or an interaction ID.", "Warning")] });
+      await interaction.reply({ embeds: [makeEmbed("Invalid Search Query", "Enter a Discord username, a 15-22-digit Discord user ID, or an interaction ID.")] });
       return;
     }
 
@@ -3193,7 +3190,7 @@ async function handleCommand(interaction: ChatInputCommandInteraction): Promise<
         ? `No matching log entries were found for **${query}** across ${scanned.toLocaleString("en-US")} scanned log messages.`
         : `No matching log entries were found for **${query}** in the latest ${scanned.toLocaleString("en-US")} log messages (search limit reached).`;
       await interaction.editReply({
-        embeds: [makeEmbed("No Interactions Found", scope, "Warning")],
+        embeds: [makeEmbed("No Interactions Found", scope)],
       });
       return;
     }
@@ -3241,7 +3238,7 @@ export function createSearchResultEmbeds(
   const pages: EmbedBuilder[] = [];
   for (let offset = 0; offset < results.length; offset += resultsPerPage) {
     const chunk = results.slice(offset, offset + resultsPerPage);
-    const page = makeEmbed("Search Results", description, "Success");
+    const page = makeEmbed("Search Results", description);
     page.addFields(chunk.map((result, index) => ({
       name: `Result ${offset + index + 1}`,
       value: [
@@ -3427,7 +3424,6 @@ export function createApiStatusEmbed(checks: ApiCheck[]): EmbedBuilder {
   return makeEmbed(
     "API Status",
     `**${online}/${checks.length}** integrations are online. Every service is checked live when this command runs.`,
-    "Info",
   ).addFields(checks.map((check) => ({
     name: `${apiStateIcon(check.state)} ${check.name}`,
     value: `${check.state}${check.detail ? ` — ${check.detail}` : ""}${check.latencyMs !== undefined ? `\n${check.latencyMs}ms` : ""}`,
@@ -3445,7 +3441,6 @@ export function createPingEmbed(info: PingSnapshot): EmbedBuilder {
   return makeEmbed(
     "Ping",
     [`**Discord Gateway** ${info.gatewayMs}ms`, `**Round Trip** ${info.roundtripMs}ms`].join("\n"),
-    "Info",
   ).addFields(
     { name: "Uptime", value: formatUptime(info.uptimeSeconds), inline: true },
     { name: "Status", value: "Online", inline: true },
@@ -3494,7 +3489,7 @@ export interface InfoSnapshot {
 }
 
 export function createInfoEmbed(info: InfoSnapshot): EmbedBuilder {
-  return makeEmbed("Bot Information", commandDescriptions().join("\n"), "Info").addFields(
+  return makeEmbed("Bot Information", commandDescriptions().join("\n")).addFields(
     { name: "Version", value: BOT_VERSION, inline: true },
     { name: "Ping", value: `${info.pingMs}ms`, inline: true },
     { name: "Servers", value: String(info.servers), inline: true },
@@ -3628,7 +3623,7 @@ client.on("interactionCreate", async (interaction) => {
       }
       recordAdminChange(interaction, "No settings changed; deauthorization cancelled.");
       await interaction.update({
-        embeds: [makeEmbed("Access Unchanged", "Nothing was deauthorized.", "Info")],
+        embeds: [makeEmbed("Access Unchanged", "Nothing was deauthorized.")],
         components: [createBackToPanelAction()],
       });
     } else if (interaction.isStringSelectMenu() && interaction.customId === "admin-panel") {
@@ -3643,13 +3638,13 @@ client.on("interactionCreate", async (interaction) => {
       if (action === "status") {
         recordAdminChange(interaction, "No settings changed; opened the bot status selector.");
         await interaction.reply({
-          embeds: [makeEmbed("Bot Status", "Choose the status the bot should show in Discord. Invisible keeps it connected but hides it from member lists.", "Info")],
+          embeds: [makeEmbed("Bot Status", "Choose the status the bot should show in Discord. Invisible keeps it connected but hides it from member lists.")],
           components: [createStatusMenu()],
         });
       } else if (action === "customize") {
         recordAdminChange(interaction, "No settings changed; opened the color target selector.");
         await interaction.reply({
-          embeds: [makeEmbed("Change Embed Colors", "Choose the embed to recolor. Its current color is shown in the menu.", "Info")],
+          embeds: [makeEmbed("Change Embed Colors", "Choose the embed to recolor. Its current color is shown in the menu.")],
           components: [createColorTargetMenu()],
         });
       } else {
@@ -3674,7 +3669,7 @@ client.on("interactionCreate", async (interaction) => {
           : `Bot status changed from ${PRESENCE_STATUS_LABELS[previousStatus]} to ${PRESENCE_STATUS_LABELS[nextStatus]}.`,
       );
       await interaction.update({
-        embeds: [makeEmbed("Bot Status Updated", `The bot is now **${PRESENCE_STATUS_LABELS[nextStatus]}**.`, "Success")],
+        embeds: [makeEmbed("Bot Status Updated", `The bot is now **${PRESENCE_STATUS_LABELS[nextStatus]}**.`)],
         components: [],
       });
     } else if (interaction.isStringSelectMenu() && interaction.customId.startsWith("admin-color-target")) {
@@ -3690,7 +3685,7 @@ client.on("interactionCreate", async (interaction) => {
         const nextPage = page + (selected === COLOR_TARGET_NEXT ? 1 : -1);
         recordAdminChange(interaction, `No settings changed; opened color targets page ${nextPage + 1}.`);
         await interaction.update({
-          embeds: [makeEmbed("Change Embed Colors", "Choose the individual embed to recolor. Its current color is shown in the menu.", "Info")],
+          embeds: [makeEmbed("Change Embed Colors", "Choose the individual embed to recolor. Its current color is shown in the menu.")],
           components: [createColorTargetMenu(nextPage)],
         });
         return;
@@ -3701,7 +3696,7 @@ client.on("interactionCreate", async (interaction) => {
       }
       recordAdminChange(interaction, `No settings changed; selected ${target} for recoloring.`);
       await interaction.reply({
-        embeds: [makeEmbed("Choose Embed Color", `Choose a color for **${target}**.`, "Info")],
+        embeds: [makeEmbed("Choose Embed Color", `Choose a color for **${target}**.`)],
         components: [createColorMenu(target)],
       });
     } else if (interaction.isStringSelectMenu() && interaction.customId.startsWith("admin-color-value:")) {
@@ -3726,7 +3721,6 @@ client.on("interactionCreate", async (interaction) => {
         embeds: [makeEmbed(
           "Embed Colors Updated",
           `Set **${target}** to **${color}**.`,
-          "Success",
         )],
         components: [],
       });
@@ -3751,7 +3745,6 @@ client.on("interactionCreate", async (interaction) => {
           embeds: [makeEmbed(
             "Rotating Presence Updated",
             `Saved ${activities.length} rotating presence ${activities.length === 1 ? "activity" : "activities"}.`,
-            "Success",
           )],
         });
         return;
@@ -3784,7 +3777,7 @@ client.on("interactionCreate", async (interaction) => {
           if (site.state === "failed") {
             recordAdminChange(interaction, `No change; ${site.message}`);
             await interaction.editReply({
-              embeds: [makeEmbed("Authorization Failed", site.message, "Command Error")],
+              embeds: [makeEmbed("Authorization Failed", site.message)],
               components: [createBackToPanelAction()],
               allowedMentions: { parse: [] },
             });
@@ -3828,7 +3821,7 @@ client.on("interactionCreate", async (interaction) => {
     log("Interaction handler failed", error);
     const message = errorText(error, "Something went wrong.");
     if (interaction.isRepliable()) {
-      const embed = makeEmbed("Command Error", message.slice(0, 1500), "Error");
+      const embed = makeEmbed("Command Error", message.slice(0, 1500));
       if (interaction.deferred && !interaction.replied) {
         await interaction.editReply({ embeds: [embed] }).catch(() => undefined);
       } else {
