@@ -94,8 +94,11 @@ Authorization, daily usage, and settings remain in
 **One grant opens both products.** With `CYBERGUARD_BASE_URL` (for example
 `https://cyberguard.example.com`) and `CYBERGUARD_INTEGRATION_TOKEN` set in
 `.env`, `/admin → Authorize user` also grants CyberGuard Helper access: while
-the site is connected the Roblox username field is required, and the bot creates
-or relinks the site account for the same Discord ID in the same step.
+the site is connected the Roblox profile field is required, and the bot creates
+or relinks the site account for the same Discord ID in the same step. Paste the
+member's profile link (`https://www.roblox.com/users/<id>/profile`), their user
+id, or their username; the site stores the profile link, shows it on the member
+in Admin → Members, and formats use it.
 Deauthorizing the user in the bot revokes the site account and ends its
 sessions. Set the same token on the Worker as the
 `CYBERGUARD_INTEGRATION_TOKEN` secret (`npx wrangler secret put

@@ -600,12 +600,12 @@ export function createAdminPanelEmbed(snapshot: AdminPanelSnapshot): EmbedBuilde
       name: "How to Grant Access",
       value: snapshot.cyberGuard.configured
         ? [
-          "**Authorize user** asks for the Discord ID and the member's Roblox username.",
+          "**Authorize user** asks for the Discord ID and the member's Roblox profile link.",
           "That one step unlocks SergeantGuruV2 and creates or relinks their CyberGuard Helper account.",
         ].join("\n")
         : [
-          "**Authorize user** asks for the Discord ID and an optional Roblox username.",
-          "Connect CyberGuard Helper above to make that username grant both products in one step.",
+          "**Authorize user** asks for the Discord ID and an optional Roblox profile.",
+          "Connect CyberGuard Helper above to make that profile grant both products in one step.",
         ].join("\n"),
       inline: false,
     },
@@ -906,19 +906,31 @@ export function createAdminModal(action: string, siteConnected = cyberGuardConfi
     modal.addComponents(
       new ActionRowBuilder<TextInputBuilder>().addComponents(
         new TextInputBuilder()
-          .setCustomId("roblox_username")
-          .setLabel(siteRequired ? "Roblox Username (Required)" : "Roblox Username (Optional)")
+          .setCustomId("roblox_profile")
+          .setLabel(siteRequired ? "Roblox Profile (Required)" : "Roblox Profile (Optional)")
           .setPlaceholder(siteRequired
-            ? "Required: also opens CyberGuard Helper"
-            : "Optional: also opens CyberGuard Helper")
+            ? "https://www.roblox.com/users/123456789/profile"
+            : "Profile link or Roblox username")
           .setStyle(TextInputStyle.Short)
           .setRequired(siteRequired)
           .setMinLength(3)
-          .setMaxLength(20),
+          .setMaxLength(120),
       ),
     );
   }
   return modal;
+}
+
+/**
+ * The owner can paste the profile link, a bare user id, or a username. The site
+ * accepts all three, so the value is only normalised here.
+ */
+export function normalizeRobloxProfile(value: string): string {
+  const text = value.trim();
+  const link = /roblox\.com\/users\/(\d+)/i.exec(text);
+  if (link) return `https://www.roblox.com/users/${link[1]}/profile`;
+  if (/^\d{3,}$/.test(text)) return `https://www.roblox.com/users/${text}/profile`;
+  return validateRobloxUsername(text);
 }
 
 function validateRobloxUsername(username: string): string {
@@ -2322,7 +2334,7 @@ export interface CyberGuardSync {
 async function syncCyberGuardAccess(
   action: "authorize" | "deauthorize",
   discordId: string,
-  robloxUsername?: string,
+  robloxProfile?: string,
 ): Promise<CyberGuardSync> {
   if (!cyberGuardConfigured) {
     return {
@@ -2342,7 +2354,7 @@ async function syncCyberGuardAccess(
       body: JSON.stringify({
         action,
         discordId,
-        ...(robloxUsername ? { robloxUsername } : {}),
+        ...(robloxProfile ? { robloxProfile } : {}),
       }),
       // The site may spend ~19s on Roblox data and its event webhook before it
       // answers; the interaction is already deferred, so allow enough time to
@@ -3767,18 +3779,18 @@ client.on("interactionCreate", async (interaction) => {
       }
       if (action === "authorize-user") {
         const id = validateDiscordId(interaction.fields.getTextInputValue("discord_id"));
-        const rawUsername = interaction.fields.getTextInputValue("roblox_username").trim();
-        let robloxUsername: string | undefined;
-        if (rawUsername) {
+        const rawProfile = interaction.fields.getTextInputValue("roblox_profile").trim();
+        let robloxProfile: string | undefined;
+        if (rawProfile) {
           try {
-            robloxUsername = validateRobloxUsername(rawUsername);
+            robloxProfile = normalizeRobloxProfile(rawProfile);
           } catch (error) {
-            // Nothing was saved yet, so the owner can fix the name and retry.
-            throw new BotError(errorText(error, "Enter a valid Roblox username."));
+            // Nothing was saved yet, so the owner can fix the profile and retry.
+            throw new BotError(errorText(error, "Enter a valid Roblox profile link or username."));
           }
         }
-        if (cyberGuardConfigured && !robloxUsername) {
-          throw new BotError("Enter the Roblox username too, so this one grant opens SergeantGuruV2 and CyberGuard Helper.");
+        if (cyberGuardConfigured && !robloxProfile) {
+          throw new BotError("Enter the Roblox profile too, so this one grant opens SergeantGuruV2 and CyberGuard Helper.");
         }
         // Acknowledge before the site call: Discord expires unanswered
         // interactions after 3 seconds and the site may take longer.
@@ -3787,9 +3799,9 @@ client.on("interactionCreate", async (interaction) => {
           state: "not-configured",
           message: "Not connected. Set `CYBERGUARD_BASE_URL` and `CYBERGUARD_INTEGRATION_TOKEN` so one grant opens both the bot and the site.",
         };
-        if (robloxUsername) {
-          // The site goes first: a refused username must not leave a half-grant.
-          site = await syncCyberGuardAccess("authorize", id, robloxUsername);
+        if (robloxProfile) {
+          // The site goes first: a refused profile must not leave a half-grant.
+          site = await syncCyberGuardAccess("authorize", id, robloxProfile);
           if (site.state === "failed") {
             recordAdminChange(interaction, `No change; ${site.message}`);
             await interaction.editReply({
@@ -3803,7 +3815,7 @@ client.on("interactionCreate", async (interaction) => {
         const changed = addUserAuthorization(id);
         recordAdminChange(
           interaction,
-          `${changed ? "Authorized" : "User already authorized"} ${id}${robloxUsername ? `; CyberGuard Helper ${site.state}` : ""}.`,
+          `${changed ? "Authorized" : "User already authorized"} ${id}${robloxProfile ? `; CyberGuard Helper ${site.state}` : ""}.`,
         );
         await interaction.editReply({
           embeds: [createAccessResultEmbed(

@@ -1,5 +1,10 @@
 # Change Log
 
+## 2.2.0 - 2026-12-07
+- `/admin → Authorize user` now asks for the member's **Roblox Profile** instead of a username. A profile link (`https://www.roblox.com/users/<id>/profile`), a bare user id, or a username all work.
+- The profile is saved on the CyberGuard Helper account, which shows **Roblox profile ↗** on the member card in Admin → Members and supplies the ping and profile link that formats are filled with.
+- Deauthorizing still revokes the same account; nothing else about the grant changed.
+
 ## 2.1.0 - 2026-12-03
 - Revamped the bot presentation: user lookups now use `Command — Username` titles, field labels use Title Case, and every command and option description is sentence case ending in a period.
 - Clarified `/api` and `/info` status wording: live probes report **Online** or **Offline**, while key-only integrations report **Configured** or **Not Configured**. Renamed `[x]Tracker` to **XTracker** and aligned the interaction log on a **Discord ID** field.
