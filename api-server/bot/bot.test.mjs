@@ -40,7 +40,7 @@ const {
   sendAdminPanel,
   createApiStatusEmbed,
   createColorMenu,
-  normalizeRobloxProfile,
+  parseRobloxProfileInput,
   createColorTargetMenu,
   createPaginationExpiredEmbed,
   createInfoEmbed,
@@ -411,7 +411,7 @@ test("the admin overview reports the site connection and grant instructions", ()
   assert.equal(field("Authorized Users (2)"), "Authorized users appear below, with who granted access and when.");
   assert.equal(embed.fields.some(({ name }) => name.startsWith("Authorized roles")), false);
   assert.match(field("CyberGuard Helper"), /https:\/\/cg\.example\.com/);
-  assert.match(field("How to Grant Access"), /Roblox profile link/);
+  assert.match(field("How to Grant Access"), /Roblox username/);
 
   const disconnected = createAdminPanelEmbed({
     authorizedUsers: 0,
@@ -674,15 +674,24 @@ test("the cooldown uses a live Discord countdown", () => {
   assert.match(createCooldownEmbed(30_000).toJSON().description, /<t:\d+:R>/);
 });
 
-test("an admin can paste a Roblox profile link, id, or username", () => {
-  assert.equal(
-    normalizeRobloxProfile(" https://www.roblox.com/users/123456789/profile "),
-    "https://www.roblox.com/users/123456789/profile",
-  );
-  assert.equal(normalizeRobloxProfile("123456789"), "https://www.roblox.com/users/123456789/profile");
-  assert.equal(normalizeRobloxProfile("https://www.roblox.com/users/42"), "https://www.roblox.com/users/42/profile");
-  assert.equal(normalizeRobloxProfile(" Guru_Guru1X "), "Guru_Guru1X");
-  assert.throws(() => normalizeRobloxProfile("not a name!"), /Roblox username/);
+test("a profile link or id is used as-is, and a username is left for the lookup", () => {
+  assert.deepEqual(parseRobloxProfileInput(" https://www.roblox.com/users/123456789/profile "), {
+    profile: "https://www.roblox.com/users/123456789/profile",
+    username: null,
+  });
+  assert.deepEqual(parseRobloxProfileInput("123456789"), {
+    profile: "https://www.roblox.com/users/123456789/profile",
+    username: null,
+  });
+  assert.deepEqual(parseRobloxProfileInput("https://www.roblox.com/users/42"), {
+    profile: "https://www.roblox.com/users/42/profile",
+    username: null,
+  });
+  assert.deepEqual(parseRobloxProfileInput(" Guru_Guru1X "), {
+    profile: null,
+    username: "Guru_Guru1X",
+  });
+  assert.throws(() => parseRobloxProfileInput("not a name!"), /Roblox username/);
 });
 
 test("the expired pager uses a registered embed color", () => {
@@ -705,11 +714,11 @@ test("admin modal and color menus provide selectable access and appearance setti
   assert.equal(accessModal.components.length, 2, "the user form also takes the optional Roblox profile");
   assert.equal(accessModal.components[1].components[0].custom_id, "roblox_profile");
   assert.equal(accessModal.components[1].components[0].required, false);
-  assert.equal(accessModal.components[1].components[0].label, "Roblox Profile (Optional)");
+  assert.equal(accessModal.components[1].components[0].label, "Roblox Username (Optional)");
   assert.equal(presenceModal.components[0].components[0].label, "Activity Text (One per Line, up to 20)");
   const connectedModal = createAdminModal("authorize-user", true).toJSON();
   assert.equal(connectedModal.components[1].components[0].required, true, "the profile is the link between both products");
-  assert.equal(connectedModal.components[1].components[0].label, "Roblox Profile (Required)");
+  assert.equal(connectedModal.components[1].components[0].label, "Roblox Username (Required)");
   assert.equal(deauthorizeModal.title, "Deauthorize User");
   assert.throws(() => createAdminModal("authorize-role"), /valid admin action/);
   assert.ok(accessModal.components.every((row) => row.components[0].label.length <= 45));

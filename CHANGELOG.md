@@ -1,7 +1,8 @@
 # Change Log
 
 ## 2.2.0 - 2026-12-07
-- `/admin → Authorize user` now asks for the member's **Roblox Profile** instead of a username. A profile link (`https://www.roblox.com/users/<id>/profile`), a bare user id, or a username all work.
+- `/admin → Authorize user` now asks for the member's **Roblox Username**. The bot looks the account up itself and builds the profile link, so nothing has to be searched by hand; a profile link or bare user id is still accepted.
+- The authorization result shows the **Roblox Profile** link the bot found, so the grant can be checked at a glance.
 - The profile is saved on the CyberGuard Helper account, which shows **Roblox profile ↗** on the member card in Admin → Members and supplies the ping and profile link that formats are filled with.
 - Deauthorizing still revokes the same account; nothing else about the grant changed.
 

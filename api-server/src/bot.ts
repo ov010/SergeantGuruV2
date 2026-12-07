@@ -600,12 +600,12 @@ export function createAdminPanelEmbed(snapshot: AdminPanelSnapshot): EmbedBuilde
       name: "How to Grant Access",
       value: snapshot.cyberGuard.configured
         ? [
-          "**Authorize user** asks for the Discord ID and the member's Roblox profile link.",
-          "That one step unlocks SergeantGuruV2 and creates or relinks their CyberGuard Helper account.",
+                      "**Authorize user** asks for the Discord ID and the member's Roblox username.",
+            "The bot finds their profile link, then creates or relinks the CyberGuard Helper account.",
         ].join("\n")
         : [
-          "**Authorize user** asks for the Discord ID and an optional Roblox profile.",
-          "Connect CyberGuard Helper above to make that profile grant both products in one step.",
+          "**Authorize user** asks for the Discord ID and an optional Roblox username.",
+          "Connect CyberGuard Helper above to make that username grant both products in one step.",
         ].join("\n"),
       inline: false,
     },
@@ -907,10 +907,10 @@ export function createAdminModal(action: string, siteConnected = cyberGuardConfi
       new ActionRowBuilder<TextInputBuilder>().addComponents(
         new TextInputBuilder()
           .setCustomId("roblox_profile")
-          .setLabel(siteRequired ? "Roblox Profile (Required)" : "Roblox Profile (Optional)")
+          .setLabel(siteRequired ? "Roblox Username (Required)" : "Roblox Username (Optional)")
           .setPlaceholder(siteRequired
-            ? "https://www.roblox.com/users/123456789/profile"
-            : "Profile link or Roblox username")
+            ? "Username, profile link or user ID"
+            : "Optional: also opens CyberGuard Helper")
           .setStyle(TextInputStyle.Short)
           .setRequired(siteRequired)
           .setMinLength(3)
@@ -922,15 +922,29 @@ export function createAdminModal(action: string, siteConnected = cyberGuardConfi
 }
 
 /**
- * The owner can paste the profile link, a bare user id, or a username. The site
- * accepts all three, so the value is only normalised here.
+ * The owner can type a username, paste a profile link, or paste a bare user id.
+ * A link or id is already a profile; a username still needs a Roblox lookup,
+ * which the authorize step does so the owner never has to find the link.
  */
-export function normalizeRobloxProfile(value: string): string {
+export function parseRobloxProfileInput(value: string): {
+  profile: string | null;
+  username: string | null;
+} {
   const text = value.trim();
   const link = /roblox\.com\/users\/(\d+)/i.exec(text);
-  if (link) return `https://www.roblox.com/users/${link[1]}/profile`;
-  if (/^\d{3,}$/.test(text)) return `https://www.roblox.com/users/${text}/profile`;
-  return validateRobloxUsername(text);
+  if (link) return { profile: `https://www.roblox.com/users/${link[1]}/profile`, username: null };
+  if (/^\d{3,}$/.test(text)) {
+    return { profile: `https://www.roblox.com/users/${text}/profile`, username: null };
+  }
+  return { profile: null, username: validateRobloxUsername(text) };
+}
+
+/** The profile link for whatever the owner typed; usernames are looked up. */
+async function resolveRobloxProfileInput(value: string): Promise<string> {
+  const parsed = parseRobloxProfileInput(value);
+  if (parsed.profile) return parsed.profile;
+  const user = await resolveUser(parsed.username ?? "");
+  return `https://www.roblox.com/users/${user.id}/profile`;
 }
 
 function validateRobloxUsername(username: string): string {
@@ -2440,14 +2454,20 @@ export function createAccessResultEmbed(
   target: string,
   botLine: string,
   site: CyberGuardSync,
+  robloxProfile?: string,
 ): EmbedBuilder {
-  return makeEmbed(
+  const embed = makeEmbed(
     "Authorization Updated",
     `${target} ${action === "authorize" ? "now has access to SergeantGuruV2." : "no longer has access to SergeantGuruV2."}`,
   ).addFields(
     { name: "SergeantGuruV2", value: botLine, inline: false },
     { name: "CyberGuard Helper", value: site.message, inline: false },
   );
+  // Shows the link the bot found, so the owner can see the grant has one.
+  if (robloxProfile) {
+    embed.addFields({ name: "Roblox Profile", value: robloxProfile, inline: false });
+  }
+  return embed;
 }
 
 // Opening the panel is owner-only. Every button, menu, and modal handler also
@@ -3780,21 +3800,37 @@ client.on("interactionCreate", async (interaction) => {
       if (action === "authorize-user") {
         const id = validateDiscordId(interaction.fields.getTextInputValue("discord_id"));
         const rawProfile = interaction.fields.getTextInputValue("roblox_profile").trim();
+        if (rawProfile) {
+          try {
+            // Format is checked before the reply is deferred, so a typo is a
+            // normal error instead of a failed interaction.
+            parseRobloxProfileInput(rawProfile);
+          } catch (error) {
+            // Nothing was saved yet, so the owner can fix the name and retry.
+            throw new BotError(errorText(error, "Enter a valid Roblox username, profile link or user ID."));
+          }
+        }
+        if (cyberGuardConfigured && !rawProfile) {
+          throw new BotError("Enter the Roblox username too, so this one grant opens SergeantGuruV2 and CyberGuard Helper.");
+        }
+        // Acknowledge before the lookups: Discord expires unanswered
+        // interactions after 3 seconds and both lookups can take longer.
+        await interaction.deferReply();
         let robloxProfile: string | undefined;
         if (rawProfile) {
           try {
-            robloxProfile = normalizeRobloxProfile(rawProfile);
+            robloxProfile = await resolveRobloxProfileInput(rawProfile);
           } catch (error) {
-            // Nothing was saved yet, so the owner can fix the profile and retry.
-            throw new BotError(errorText(error, "Enter a valid Roblox profile link or username."));
+            const message = errorText(error, "That Roblox username could not be found.");
+            recordAdminChange(interaction, `No change; ${message}`);
+            await interaction.editReply({
+              embeds: [makeEmbed("Authorization Failed", message)],
+              components: [createBackToPanelAction()],
+              allowedMentions: { parse: [] },
+            });
+            return;
           }
         }
-        if (cyberGuardConfigured && !robloxProfile) {
-          throw new BotError("Enter the Roblox profile too, so this one grant opens SergeantGuruV2 and CyberGuard Helper.");
-        }
-        // Acknowledge before the site call: Discord expires unanswered
-        // interactions after 3 seconds and the site may take longer.
-        await interaction.deferReply();
         let site: CyberGuardSync = {
           state: "not-configured",
           message: "Not connected. Set `CYBERGUARD_BASE_URL` and `CYBERGUARD_INTEGRATION_TOKEN` so one grant opens both the bot and the site.",
@@ -3823,6 +3859,7 @@ client.on("interactionCreate", async (interaction) => {
             authorizationTargetLabel(id),
             changed ? "Access granted." : "They were already authorized; nothing changed.",
             site,
+            robloxProfile,
           )],
           components: [createBackToPanelAction()],
           allowedMentions: { parse: [] },
