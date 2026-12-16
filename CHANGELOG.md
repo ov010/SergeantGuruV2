@@ -1,9 +1,5 @@
 # Change Log
 
-## 2.2.1 - 2026-12-16
-- `/background check` now shows the **Roblox Account**, **Discord Account** and **Alt Risk** sections side by side in one row of columns, with the other sections as full-width fields below them. The **Alt Risk AI Note** sits on its own line below the row.
-- Long sections continue in `(cont.)` fields so Discord's 1,024-character field limit never cuts text.
-
 ## 2.2.0 - 2026-12-07
 - `/admin → Authorize user` now asks for the member's **Roblox Username**. The bot looks the account up itself and builds the profile link, so nothing has to be searched by hand; a profile link or bare user id is still accepted.
 - The authorization result shows the **Roblox Profile** link the bot found, so the grant can be checked at a glance.
