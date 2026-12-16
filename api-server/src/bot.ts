@@ -1575,6 +1575,9 @@ export interface DiscordAccountView {
   createdAt: Date;
 }
 
+export const WATCHER_DISCLAIMER =
+  "-# This is only a direction-giving flag, not proof. Do not fully rely on it; check the records before you act.";
+
 export function formatDiscordAccountSection(discordId: string | undefined, account: DiscordAccountView | undefined): string {
   const created = account?.createdAt;
   return [
@@ -2219,10 +2222,11 @@ async function backgroundCheck(
     ? "None"
     : robloxWatcherField || "None";
   // The watcher labels stay small and sit directly under the punishment
-  // records, without dividers between them.
+  // records, without dividers between them. Each one carries the disclaimer
+  // because watcher hits are only a signal, not proof.
   const watcherSections = [
-    `**Roblox Watcher:**\n${robloxSection}`,
-    `**Exploit Watcher:**\n${exploitSection}`,
+    `**Roblox Watcher:**\n${robloxSection}\n${WATCHER_DISCLAIMER}`,
+    `**Exploit Watcher:**\n${exploitSection}\n${WATCHER_DISCLAIMER}`,
   ].join("\n\n");
   const badgeChartSection = inventoryPrivate
     ? "Badge inventory is set to private. Cannot draw badge history."

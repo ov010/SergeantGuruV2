@@ -46,6 +46,7 @@ const {
   createInfoEmbed,
   formatExploitWatcher,
   formatDiscordAccountSection,
+  WATCHER_DISCLAIMER,
   formatBadgeAccountSummary,
   watcherGuildReasons,
   formatWatcherEvidence,
@@ -129,6 +130,12 @@ test("the Discord account section shows identity, mention, and Hammer Time creat
   assert.match(section, /\*\*Display Name:\*\* Guru/);
   assert.match(section, /\*\*Discord ID:\*\* `987654321098765432`/);
   assert.match(section, /\*\*Account Created:\*\* <t:\d+:D> \(<t:\d+:R>\)/);
+});
+
+test("the watcher disclaimer says the hit is only a flag", () => {
+  assert.match(WATCHER_DISCLAIMER, /direction-giving flag/);
+  assert.match(WATCHER_DISCLAIMER, /Do not fully rely on it/);
+  assert.ok(WATCHER_DISCLAIMER.startsWith("-# "));
 });
 
 test("Discord IDs resolve raw IDs and mentions", () => {
