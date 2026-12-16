@@ -83,6 +83,8 @@ const {
   parseDivisionHistoryCsv,
   buildDivisionStints,
   formatDivisionHistory,
+  createDivisionHistoryButton,
+  createDivisionHistoryEmbed,
 } = await import("../dist/bot.mjs");
 const { assessAltRisk, parseAltAssessment } = await import("../dist/bot-alt-ai.mjs");
 
@@ -130,6 +132,22 @@ test("the Discord account section shows identity, mention, and Hammer Time creat
   assert.match(section, /\*\*Display Name:\*\* Guru/);
   assert.match(section, /\*\*Discord ID:\*\* `987654321098765432`/);
   assert.match(section, /\*\*Account Created:\*\* <t:\d+:D> \(<t:\d+:R>\)/);
+});
+
+test("the background report carries a Show Division History button", () => {
+  const row = createDivisionHistoryButton({ id: "12345", name: "Guru_Guru1X" }).toJSON();
+  assert.equal(row.components.length, 1);
+  assert.equal(row.components[0].label, "Show Division History");
+  assert.equal(row.components[0].custom_id, "division-history:12345:Guru_Guru1X");
+});
+
+test("the division history embed shows stints or the unavailable message", () => {
+  const embed = createDivisionHistoryEmbed("Guru_Guru1X", "12345", { stints: [], unavailable: false });
+  assert.equal(embed.toJSON().title, "Division History — Guru_Guru1X");
+  assert.equal(embed.toJSON().url, "https://www.roblox.com/users/12345/profile");
+  assert.equal(embed.toJSON().description, "None");
+  const missing = createDivisionHistoryEmbed("Guru_Guru1X", "12345", { stints: [], unavailable: true });
+  assert.match(missing.toJSON().description ?? "", /could not be loaded/);
 });
 
 test("the watcher disclaimer says the hit is only a flag", () => {

@@ -34,7 +34,6 @@ import {
   type SlashCommandSubcommandsOnlyBuilder,
 } from "discord.js";
 import { discordTimestamp, fetchRobloxAvatar, formatChartCount, makeBadgeChart } from "./badge-chart";
-import { assessAltRisk } from "./bot-alt-ai";
 import { brandFooter } from "./lib/brand";
 import packageJson from "../../package.json";
 
@@ -84,10 +83,6 @@ if (!robloxApiKey) throw new Error("ROBLOX_OPEN_CLOUD_API_KEY is required.");
 const xtrackerApiKey = process.env["XTRACKER_API_KEY"]?.trim() ?? "";
 const robloxWatcherApiKey = process.env["ROBLOX_WATCHER_API_KEY"]?.trim() ?? "";
 const exploitWatcherApiKey = process.env["EXPLOIT_WATCHER_API_KEY"]?.trim() ?? "";
-const altAiBaseUrl = process.env["OLLAMA_BASE_URL"]?.trim() || "http://127.0.0.1:11434";
-const altAiModel = process.env["OLLAMA_MODEL"]?.trim() || "qwen2.5:1.5b";
-const ALT_AI_RETRY_MS = 5 * 60_000;
-let altAiRetryAt = 0;
 
 // Optional bridge to CyberGuard Helper: granting or deauthorizing bot access also
 // updates the site, so one /admin action opens both the bot and the helper.
@@ -2064,13 +2059,12 @@ async function backgroundCheck(
   discordId?: string,
 ): Promise<{ embeds: EmbedBuilder[]; image?: AttachmentBuilder; mentions: string[]; user: { id: string; name: string } }> {
   const user = resolvedUser ?? await resolveUser(username, signal);
-  const [groups, details, history, friends, divisionHistory, blacklistCards, secretCards, xtracker, robloxWatcher, exploitWatcher, avatarSignals, gameSignals, inventorySignals, avatar, discordUser] = await Promise.all([
+  const [groups, details, history, friends, blacklistCards, secretCards, xtracker, robloxWatcher, exploitWatcher, inventorySignals, avatar, discordUser] = await Promise.all([
     fetchGroups(user.id, signal), fetchProfileDetails(user.id, signal), fetchUsernameHistory(user.id, signal), fetchFriendCounts(user.id, signal),
-    fetchDivisionHistory(user.id, signal),
     fetchTrelloCards(BLACKLIST_BOARD, user.name, signal), fetchTrelloCards(SECRET_SERVICE_BOARD, user.name, signal), fetchXtracker(user.id, signal),
     fetchRobloxWatcher(user.id, signal),
     fetchExploitWatcher(user.id, signal),
-    fetchAvatarSignals(user.id, signal), fetchGameSignals(user.id, signal), fetchInventorySignals(user.id, signal),
+    fetchInventorySignals(user.id, signal),
     fetchRobloxAvatar(user.id, signal).catch((error) => {
       if (signal.aborted) throw error;
       log("Roblox avatar unavailable", error);
@@ -2121,77 +2115,6 @@ async function backgroundCheck(
     }
   }
   const created = detailsCreated(details);
-  const divisionRanks = groups.flatMap((data) => GROUP_IDS.has(Number(data.group?.id))
-    ? [`${data.group?.name ?? ""} — ${data.role?.name ?? "Member"}`]
-    : []);
-  const [ruleRisk] = altRisk({
-    created,
-    badgeCount: badgeDataAvailable ? badges.length : undefined,
-    friends,
-    usernameChanges: history.length,
-    hasBlacklist: blacklist !== NONE,
-    hasSecret: secret !== NONE,
-    hasExternalRecords: xtracker !== NONE,
-    groupCount: groups.length,
-    divisionRankCount: divisionRanks.length,
-    avatarAssetCount: avatarSignals.assetCount,
-    avatarAssetTypeCount: avatarSignals.assetTypeCount,
-    wearingCount: avatarSignals.wearingCount,
-    createdGames: gameSignals.created,
-    favoriteGames: gameSignals.favorites,
-    inventoryItemCount: inventorySignals.itemCount,
-    inventoryAssetTypeCount: inventorySignals.assetTypeCount,
-    gamepassCount: inventorySignals.gamepassCount,
-    inventoryPrivate: inventoryPrivate || inventorySignals.private,
-  });
-  let aiAssessment: { chance: number; reason: string } | undefined;
-  try {
-    if (Date.now() >= altAiRetryAt) {
-      aiAssessment = await assessAltRisk({
-        baseUrl: altAiBaseUrl,
-        model: altAiModel,
-        signal,
-        signals: {
-          baseline_score: ruleRisk,
-          account_age_days: created ? Math.max(0, Math.round((Date.now() - created.getTime()) / 86_400_000)) : null,
-          badge_count: badgeDataAvailable ? badges.length : null,
-          friends: friends.friends,
-          following: friends.following,
-          followers: friends.followers,
-          username_changes: history.length,
-          group_count: groups.length,
-          division_ranks: divisionRanks.slice(0, 10),
-          blacklist_record: blacklist !== NONE,
-          secret_service_record: secret !== NONE,
-          external_records: xtracker !== NONE,
-          avatar_assets: avatarSignals.assetCount,
-          avatar_asset_types: avatarSignals.assetTypeCount,
-          currently_wearing: avatarSignals.wearingCount,
-          inventory_items: inventorySignals.itemCount,
-          inventory_asset_types: inventorySignals.assetTypeCount,
-          gamepasses: inventorySignals.gamepassCount,
-          created_games: gameSignals.created,
-          favorite_games: gameSignals.favorites,
-          inventory_private: inventoryPrivate || inventorySignals.private,
-        },
-      });
-    }
-  } catch (error) {
-    if (signal.aborted) throw error;
-    const cause = (error as { cause?: { code?: string } }).cause?.code;
-    if (cause === "ECONNREFUSED" || cause === "ECONNRESET" || cause === "ETIMEDOUT") {
-      altAiRetryAt = Date.now() + ALT_AI_RETRY_MS;
-      log("Local alt-risk AI is not running; using the rule-based score. Retrying in 5 minutes.");
-    } else {
-      log("Local alt-risk AI assessment unavailable; using the rule-based score only.", error);
-    }
-  }
-  const risk = blendAltRisk(ruleRisk, aiAssessment?.chance);
-  if (aiAssessment && !risk.usedAi) {
-    log(`Ignored local alt-risk AI estimate of ${aiAssessment.chance}% because it deviated from the rule-based ${ruleRisk}% by more than ${ALT_AI_MAX_DEVIATION} points.`);
-  }
-  const aiNote = risk.usedAi ? aiAssessment?.reason ?? "" : "";
-  const band = formatRiskBand(risk.score);
   const stat = (value: number | null | undefined): string =>
     value === null || value === undefined ? "N/A" : value.toLocaleString("en-US");
   const inventoryStat = (value: number | null | undefined, capped = false): string =>
@@ -2231,26 +2154,15 @@ async function backgroundCheck(
   const badgeChartSection = inventoryPrivate
     ? "Badge inventory is set to private. Cannot draw badge history."
     : badgeChartError ? `Badge chart unavailable: ${badgeChartError}` : "No badge history is available.";
-  const discordCreated = discordUser?.createdAt;
-  const discordRisk = discordAltRisk(discordCreated);
-  const combinedRisk = combinedAltRisk(risk.score, discordRisk?.score);
   const discordAccountSection = formatDiscordAccountSection(discordId, discordUser);
-  const altRiskSection = [
-    `**Roblox Account:** ${risk.score}% — ${band}`,
-    `**Discord Account:** ${discordRisk ? `${discordRisk.score}% — ${discordRisk.band}` : "Unknown"}`,
-    `**Combined:** ${combinedRisk}% — ${formatRiskBand(combinedRisk)}`,
-  ].join("\n");
-  const divisionHistorySection = divisionHistory.unavailable
-    ? "Division history could not be loaded from the public sheet."
-    : formatDivisionHistory(divisionHistory.stints);
+  // Division history is no longer part of the main report; the Show Division
+  // History button loads it into its own embed on demand.
   // Everything lives in the description so the section titles can use Markdown
   // headers; Discord does not render headers inside embed field values.
   const sections = [
     `## Roblox Account\n${accountSection}`,
     discordAccountSection,
-    `## Alt Risk\n${altRiskSection}${aiNote ? `\n**Alt Risk AI Note:** ${aiNote.slice(0, 500)}` : ""}`,
     `## Ranks & Divisions\n${formatGroups(groups)}`,
-    `## Division History\n${divisionHistorySection}`,
     `## Punishment Records\n${punishmentRecord}\n\n${watcherSections}`,
     ...(!image ? [`## Badge Chart\n${badgeChartSection}`] : []),
   ];
@@ -2289,6 +2201,31 @@ async function backgroundCheck(
     mentions,
     user,
   };
+}
+
+export function createDivisionHistoryButton(user: { id: string; name: string }): ActionRowBuilder<ButtonBuilder> {
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`division-history:${user.id}:${user.name}`)
+      .setLabel("Show Division History")
+      .setStyle(ButtonStyle.Secondary),
+  );
+}
+
+export function createDivisionHistoryEmbed(
+  username: string,
+  userId: string,
+  history: { stints: DivisionStint[]; unavailable: boolean },
+): EmbedBuilder {
+  const text = history.unavailable
+    ? "Division history could not be loaded from the public sheet."
+    : formatDivisionHistory(history.stints);
+  return new EmbedBuilder()
+    .setTitle(`Division History — ${username}`)
+    .setURL(`https://www.roblox.com/users/${userId}/profile`)
+    .setDescription(text.length > 4096 ? `${text.slice(0, 4095)}…` : text)
+    .setColor(embedColor("Background Check"))
+    .setFooter({ text: footer() });
 }
 
 export function formatBadgeAccountSummary(user: { id: number | string }, created: Date | undefined): string {
@@ -2880,7 +2817,7 @@ async function sendBackgroundCheck(interaction: ChatInputCommandInteraction, req
     await interaction.editReply({
       embeds: outcome.result.embeds,
       files: outcome.result.image ? [outcome.result.image] : [],
-      components: [],
+      components: [createDivisionHistoryButton(outcome.result.user) as PaginationRow],
       // The client blocks mentions by default; allow exactly the linked accounts shown.
       allowedMentions: { parse: [], users: outcome.result.mentions },
     });
@@ -3597,6 +3534,12 @@ client.on("interactionCreate", async (interaction) => {
         log("Unable to update the paginated message", error);
         await interaction.followUp({ embeds: [session.pages[page]!] }).catch(() => undefined);
       }
+    } else if (interaction.isButton() && interaction.customId.startsWith("division-history:")) {
+      const [, userId = "", username = "User"] = interaction.customId.split(":");
+      if (!/^\d+$/.test(userId)) throw new BotError("Choose a valid user.");
+      await interaction.deferReply();
+      const history = await fetchDivisionHistory(userId);
+      await interaction.editReply({ embeds: [createDivisionHistoryEmbed(username || "User", userId, history)] });
     } else if (interaction.isButton() && interaction.customId.startsWith("admin-quick:")) {
       if (!isOwner(interaction.user.id)) {
         await interaction.reply({ embeds: [deniedEmbed()] });

@@ -17,20 +17,10 @@ Requires Node.js 22.13+ and pnpm.
 3. Start it with `bash "Start SergeantGuruV2.sh"`. The launcher checks Ollama,
    builds, and runs the API server, which supervises the Discord bot. You can
    also run `pnpm start`, or press **F5** in **Run and Debug**.
-4. Ollama is optional and only used by Alt Risk. The bot runs without it: Alt
-   Risk falls back to the rule-based score. For the local AI second opinion,
-   install Ollama and keep it running. The project uses `OLLAMA_MODEL` from
-   `.env` (currently `qwen2.5:1.5b`); pull it with `ollama pull qwen2.5:1.5b`,
-   or point `OLLAMA_MODEL` at any other pulled model. Use a non-thinking
-   instruct model: reasoning models such as `qwen3:4b` spend their whole
-   response budget thinking and return no usable JSON.
-   In `/background check`, Ollama contributes a second opinion to the Alt Risk
-   score and explains the strongest risk and mitigating signals in a short
-   analysis, which is based on every available signal: account age, badges,
-   friends, followers, following, past usernames, groups and division ranks,
-   avatar items, inventory items, game passes, created games, favourite games
-   and record checks. The bot uses `127.0.0.1:11434` by default;
-   `OLLAMA_BASE_URL` and `OLLAMA_MODEL` can be set in `.env` if needed.
+4. Ollama is optional. `/background check` no longer shows Alt Risk, so the
+   bot does not need Ollama; the launcher still starts without it. The
+   `OLLAMA_BASE_URL` and `OLLAMA_MODEL` settings in `.env` are only kept for
+   the alt-risk helper module and can stay unset.
 
 The bot provides `/background check`, `/badge count`, `/api`, `/groups`,
 `/profile`, `/info`, `/changelog`, `/search`, `/ping`, and the owner-only
@@ -42,16 +32,16 @@ with the Roblox Account section with its user ID, creation date, account,
 friend and inventory figures, followed by a Discord Account section with
 the mention above the username, display name, ID and Hammer Time creation
 date. The Roblox headshot is the embed thumbnail; the report no longer shows a
-Discord headshot or a `Discord: <username>` line at the top. Alt Risk, ranks,
-Division History, the punishment record (blacklist, Secret Service and
-XTracker), Exploit Watcher's injection history, and the badge chart follow
-below. Alt Risk shows the Roblox account
-score, the Discord account score based on its age, and a combined score.
-Division History reads the public CBRN divisional rank change time log and
-lists each logged stint for the six divisions with join and leave dates as
-Discord timestamps and the time spent there; an ongoing stint counts to the
-current time. Every section is separated by a blank line and titled as a
-Markdown header so it renders larger like the account name. The content sits in
+Discord headshot or a `Discord: <username>` line at the top. Ranks, the
+punishment record (blacklist, Secret Service and XTracker), Exploit Watcher's
+injection history, and the badge chart follow below. There is no Alt Risk
+section. The report has a **Show Division History** button; pressing it posts
+Division History in its own embed. Division History reads the public CBRN
+divisional rank change time log and lists each logged stint for the six
+divisions with join and leave dates as Discord timestamps and the time spent
+there; an ongoing stint counts to the current time. Every section is separated
+by a blank line and titled as a Markdown header so it renders larger like the
+account name. The content sits in
 the embed description, and long results continue onto another page titled
 `Background Check — <username> (Page X/Y)`. Every embed in a multi-page report
 keeps the same section order and formatting. The
