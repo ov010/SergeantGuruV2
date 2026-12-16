@@ -151,9 +151,7 @@ test("the division history embed shows stints or the unavailable message", () =>
 });
 
 test("the watcher disclaimer says the hit is only a flag", () => {
-  assert.match(WATCHER_DISCLAIMER, /direction-giving flag/);
-  assert.match(WATCHER_DISCLAIMER, /Do not fully rely on it/);
-  assert.ok(WATCHER_DISCLAIMER.startsWith("-# "));
+  assert.equal(WATCHER_DISCLAIMER, "-# This is only a direction-giving flag, not proof. Do not fully rely on it.");
 });
 
 test("Discord IDs resolve raw IDs and mentions", () => {

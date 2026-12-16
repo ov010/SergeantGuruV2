@@ -34,7 +34,9 @@ the mention above the username, display name, ID and Hammer Time creation
 date. The Roblox headshot is the embed thumbnail; the report no longer shows a
 Discord headshot or a `Discord: <username>` line at the top. Ranks, the
 punishment record (blacklist, Secret Service and XTracker), Exploit Watcher's
-injection history, and the badge chart follow below. There is no Alt Risk
+injection history, and the badge chart follow below. A watcher section shows a
+short disclaimer ("This is only a direction-giving flag, not proof. Do not
+fully rely on it.") only when it has a flagged record. There is no Alt Risk
 section. The report has a **Show Division History** button; pressing it posts
 Division History in its own embed. Division History reads the public CBRN
 divisional rank change time log and lists each logged stint for the six

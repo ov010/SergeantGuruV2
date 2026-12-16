@@ -1,7 +1,7 @@
 # Change Log
 
 ## 2.2.1 - 2026-12-16
-- `/background check` now shows a disclaimer under **Roblox Watcher** and **Exploit Watcher**: the hit is only a direction-giving flag, not proof, so do not rely on it alone.
+- `/background check` shows a disclaimer under **Roblox Watcher** or **Exploit Watcher** only when that watcher has a flagged record: "This is only a direction-giving flag, not proof. Do not fully rely on it." A clean `None` result shows no disclaimer.
 - Removed the **Alt Risk** section from `/background check`.
 - **Division History** moved out of the main report into its own embed, opened with the **Show Division History** button on the report.
 
