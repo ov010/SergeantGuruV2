@@ -46,6 +46,8 @@ const {
   createInfoEmbed,
   formatExploitWatcher,
   formatDiscordAccountSection,
+  formatDiscordAccountLines,
+  formatReportSectionFields,
   formatBadgeAccountSummary,
   watcherGuildReasons,
   formatWatcherEvidence,
@@ -129,6 +131,27 @@ test("the Discord account section shows identity, mention, and Hammer Time creat
   assert.match(section, /\*\*Display Name:\*\* Guru/);
   assert.match(section, /\*\*Discord ID:\*\* `987654321098765432`/);
   assert.match(section, /\*\*Account Created:\*\* <t:\d+:D> \(<t:\d+:R>\)/);
+});
+
+test("the background report shows the Discord account as a field without a header", () => {
+  const lines = formatDiscordAccountLines("987654321098765432", {
+    username: "guru",
+    displayName: "Guru",
+    createdAt: new Date("2020-01-02T03:04:05.000Z"),
+  });
+  assert.equal(lines[0], "<@987654321098765432>");
+  assert.ok(lines.every((line) => !line.startsWith("## ")));
+});
+
+test("long report sections continue in fields of at most 1024 characters", () => {
+  const lines = Array.from({ length: 60 }, (_, index) => `**Record ${index}:** ${"x".repeat(40)}`);
+  const fields = formatReportSectionFields("Punishment Records", lines.join("\n"));
+  assert.ok(fields.length > 1);
+  assert.equal(fields[0].name, "Punishment Records");
+  assert.equal(fields[1].name, "Punishment Records (cont.)");
+  assert.ok(fields.every((field) => field.value.length <= 1024 && !field.inline));
+  assert.equal(fields.map((field) => field.value).join("\n"), lines.join("\n"));
+  assert.equal(formatReportSectionFields("Empty", "")[0].value, "None");
 });
 
 test("Discord IDs resolve raw IDs and mentions", () => {

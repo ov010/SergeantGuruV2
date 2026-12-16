@@ -1575,16 +1575,51 @@ export interface DiscordAccountView {
   createdAt: Date;
 }
 
-export function formatDiscordAccountSection(discordId: string | undefined, account: DiscordAccountView | undefined): string {
+// Discord caps a field value at 1,024 characters, so a long section continues
+// in a second field instead of being cut off.
+export function formatReportSectionFields(name: string, text: string): Array<{ name: string; value: string; inline: boolean }> {
+  const FIELD_VALUE_LIMIT = 1024;
+  const full = text.trim() || "None";
+  const values: string[] = [];
+  let current = "";
+  for (let line of full.split("\n")) {
+    while (line.length > FIELD_VALUE_LIMIT) {
+      if (current) {
+        values.push(current);
+        current = "";
+      }
+      values.push(line.slice(0, FIELD_VALUE_LIMIT));
+      line = line.slice(FIELD_VALUE_LIMIT);
+    }
+    const candidate = current ? `${current}\n${line}` : line;
+    if (candidate.length > FIELD_VALUE_LIMIT) {
+      values.push(current);
+      current = line;
+    } else {
+      current = candidate;
+    }
+  }
+  if (current) values.push(current);
+  return values.map((value, index) => ({
+    name: index === 0 ? name : `${name} (cont.)`,
+    value,
+    inline: false,
+  }));
+}
+
+export function formatDiscordAccountLines(discordId: string | undefined, account: DiscordAccountView | undefined): string[] {
   const created = account?.createdAt;
   return [
-    "## Discord Account",
     ...(discordId ? [`<@${discordId}>`] : []),
     `**Username:** ${account?.username ?? "Unknown"}`,
     `**Display Name:** ${account?.displayName ?? "Unknown"}`,
     `**Discord ID:** \`${discordId ?? "Unknown"}\``,
     `**Account Created:** ${created ? `${discordTimestamp(created, "D")} (${discordTimestamp(created, "R")})` : "Unknown"}`,
-  ].join("\n");
+  ];
+}
+
+export function formatDiscordAccountSection(discordId: string | undefined, account: DiscordAccountView | undefined): string {
+  return ["## Discord Account", ...formatDiscordAccountLines(discordId, account)].join("\n");
 }
 
 async function attachWatcherReasons(groups: WatcherAccountGroup[], signal?: AbortSignal): Promise<void> {
@@ -2230,7 +2265,6 @@ async function backgroundCheck(
   const discordCreated = discordUser?.createdAt;
   const discordRisk = discordAltRisk(discordCreated);
   const combinedRisk = combinedAltRisk(risk.score, discordRisk?.score);
-  const discordAccountSection = formatDiscordAccountSection(discordId, discordUser);
   const altRiskSection = [
     `**Roblox Account:** ${risk.score}% — ${band}`,
     `**Discord Account:** ${discordRisk ? `${discordRisk.score}% — ${discordRisk.band}` : "Unknown"}`,
@@ -2239,42 +2273,50 @@ async function backgroundCheck(
   const divisionHistorySection = divisionHistory.unavailable
     ? "Division history could not be loaded from the public sheet."
     : formatDivisionHistory(divisionHistory.stints);
-  // Everything lives in the description so the section titles can use Markdown
-  // headers; Discord does not render headers inside embed field values.
-  const sections = [
-    `## Roblox Account\n${accountSection}`,
-    discordAccountSection,
-    `## Alt Risk\n${altRiskSection}${aiNote ? `\n**Alt Risk AI Note:** ${aiNote.slice(0, 500)}` : ""}`,
-    `## Ranks & Divisions\n${formatGroups(groups)}`,
-    `## Division History\n${divisionHistorySection}`,
-    `## Punishment Records\n${punishmentRecord}\n\n${watcherSections}`,
-    ...(!image ? [`## Badge Chart\n${badgeChartSection}`] : []),
+  // Section titles are field names because Discord does not show Markdown
+  // headers inside field values. The first three fields are inline so the
+  // Roblox account, Discord account and alt risk sit in one row of columns.
+  const reportFields: Array<{ name: string; value: string; inline: boolean }> = [
+    { name: "Roblox Account", value: accountSection, inline: true },
+    { name: "Discord Account", value: formatDiscordAccountLines(discordId, discordUser).join("\n"), inline: true },
+    { name: "Alt Risk", value: altRiskSection, inline: true },
+    ...(aiNote ? [{ name: "Alt Risk AI Note", value: aiNote.slice(0, 1024), inline: false }] : []),
+    ...formatReportSectionFields("Ranks & Divisions", formatGroups(groups)),
+    ...formatReportSectionFields("Division History", divisionHistorySection),
+    ...formatReportSectionFields("Punishment Records", `${punishmentRecord}\n\n${watcherSections}`),
+    ...(!image ? formatReportSectionFields("Badge Chart", badgeChartSection) : []),
+    { name: "\u200b", value: "-# New public databases may be added in future updates.", inline: false },
   ];
-  // Keep each embed under Discord's 4,096-character description limit by
-  // starting a continuation embed at the next section boundary.
-  const DESCRIPTION_LIMIT = 3900;
-  const pages: string[] = [];
-  let currentPage = "";
-  for (const section of sections) {
-    const clipped = section.length > DESCRIPTION_LIMIT ? `${section.slice(0, DESCRIPTION_LIMIT - 1)}…` : section;
-    const candidate = currentPage ? `${currentPage}\n\n${clipped}` : clipped;
-    if (candidate.length > DESCRIPTION_LIMIT && currentPage) {
-      pages.push(currentPage);
-      currentPage = clipped;
-    } else {
-      currentPage = candidate;
+  // Discord allows 25 fields per embed and about 6,000 characters across all
+  // embeds in a message; keep each page comfortably inside both limits.
+  const PAGE_CHAR_LIMIT = 5200;
+  const pages: Array<typeof reportFields> = [];
+  let currentFields: typeof reportFields = [];
+  let currentChars = 0;
+  for (const field of reportFields) {
+    const cost = field.name.length + field.value.length;
+    if (currentFields.length && (currentFields.length >= 25 || currentChars + cost > PAGE_CHAR_LIMIT)) {
+      pages.push(currentFields);
+      currentFields = [];
+      currentChars = 0;
     }
+    currentFields.push(field);
+    currentChars += cost;
   }
-  if (currentPage) pages.push(currentPage);
-  const embeds = pages.map((description, index) => {
+  if (currentFields.length) pages.push(currentFields);
+  const embeds = pages.map((pageFields, index) => {
     const pageEmbed = new EmbedBuilder()
       .setTitle(pages.length > 1
         ? pagedTitle(`Background Check — ${user.name}`, index + 1, pages.length)
         : `Background Check — ${user.name}`)
       .setURL(`https://www.roblox.com/users/${user.id}/profile`)
-      .setDescription(`${description}${index === pages.length - 1 ? "\n\n-# New public databases may be added in future updates." : ""}`)
       .setColor(embedColor("Background Check"))
-      .setFooter({ text: footer() });
+      .setFooter({ text: footer() })
+      .setFields(pageFields.map((field) => ({
+        name: field.name.slice(0, 256),
+        value: field.value.slice(0, 1024) || "\u200b",
+        inline: field.inline,
+      })));
     if (index === 0 && avatar) pageEmbed.setThumbnail(avatar.url);
     if (index === 0 && image) pageEmbed.setImage("attachment://badge-history.png");
     return pageEmbed;
